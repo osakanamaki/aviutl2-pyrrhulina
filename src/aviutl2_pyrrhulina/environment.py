@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aviutl2_pyrrhulina.package import InstalledFile, Package, install_package
+from aviutl2_pyrrhulina.script import SCRIPT_SUFFIXES, ScriptDefinition, read_scripts
 
 AGENT_PLUGIN = Path(__file__).parent / "_bin" / "aviutl2_pyrrhulina.aux2"
 
@@ -14,9 +15,8 @@ AGENT_PLUGIN = Path(__file__).parent / "_bin" / "aviutl2_pyrrhulina.aux2"
 DEFAULT_APP_DIR = r"C:\Program Files\AviUtl2"
 
 # 信頼済みとして登録する（しないと初回起動時に確認ダイアログが出て止まる）ファイルの拡張子。
-_SCRIPT_SUFFIXES = {".anm2", ".obj2", ".cam2", ".scn2", ".tra2", ".mod2"}
 _PLUGIN_SUFFIXES = {".aux2", ".auf2", ".aui2", ".auo2"}
-_MODULE_SUFFIXES = _SCRIPT_SUFFIXES | _PLUGIN_SUFFIXES
+_MODULE_SUFFIXES = SCRIPT_SUFFIXES | _PLUGIN_SUFFIXES
 
 # FileLogLevel を書かないと、ログがファイルに出ない。1 は最も詳しいレベル。
 _AVIUTL2_INI = "[Logger]\nFileLogLevel=1\n"
@@ -27,6 +27,8 @@ class Environment:
     root: Path
     # 配布物（package）をインストール手順どおりに置いたときの、置いたファイル。
     installed_files: tuple[InstalledFile, ...] = ()
+    # 置いたスクリプト（Script フォルダの直下と一つ下のフォルダ）。項目名の確かめと読み込みの検査に使う。
+    scripts: tuple[ScriptDefinition, ...] = ()
 
     @property
     def exe(self) -> Path:
@@ -107,7 +109,7 @@ def create_environment(
     module_ini = "".join(f"[{name}]\ntrust=1\n" for name in trusted)
     (environment.data_dir / "module.ini").write_text(module_ini, encoding="utf-8", newline="\r\n")
     (environment.data_dir / "aviutl2.ini").write_text(_AVIUTL2_INI, encoding="utf-8", newline="\r\n")
-    return Environment(root, tuple(installed))
+    return Environment(root, tuple(installed), tuple(read_scripts(environment.script_dir)))
 
 
 def _modules_in(folder: Path) -> list[str]:

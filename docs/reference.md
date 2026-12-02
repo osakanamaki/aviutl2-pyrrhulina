@@ -14,8 +14,9 @@
 
 | オプション | 説明 |
 |---|---|
-| `--aviutl2-app <フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2` |
+| `--aviutl2-app=<フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2`。値は `=` でつなげて渡します（[理由](#rootdir-が-aviutl2-のフォルダになっています)） |
 | `--aviutl2-update-baselines` | 比較せずに、今回の描画結果で基準画像を書き換える |
+| `--aviutl2-skip-script-check` | 置いたスクリプトを、起動する前にAviUtl2のLuaで読み込んで確かめるのを省く（[説明](testing.md#読み込めないスクリプト起動する前に確かめる)） |
 | `-n <数>` | pytest-xdist を入れると、並列に実行できる（[説明](testing.md#並列に実行する-n)） |
 
 | マーカー | 説明 |
@@ -37,7 +38,7 @@
 
 ## `aviutl2` fixture のメソッド
 
-### `render(project, frames, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), selected=None)`
+### `render(project, frames, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), selected=None, check_params=True)`
 
 `project` をAviUtl2で開き、`frames` の各フレームを描画して `RenderResult` を返します。
 
@@ -49,8 +50,9 @@
 | `allow_log_errors` | `True` なら、ログにエラーがあっても例外にしない |
 | `ignore_log_errors` | 例外にしないエラー行に含まれる文字列の並び |
 | `selected` | 選択するオブジェクト（`TimelineObject`）。渡すとプレビューとして描画し、そのオブジェクトの `obj.getoption("gui")` が `true` になる（[説明](testing.md#選択中のオブジェクトとして描画するobjgetoptiongui)）。`project.objects` に無いと `ValueError` |
+| `check_params` | `True` なら、置いたスクリプトの効果に設定行に無い項目名を渡したとき、起動する前に `ValueError` にする（[説明](testing.md#項目名の打ち間違い)） |
 
-### `render_cases(cases, *, width=640, height=480, timeout=60, allow_log_errors=False, ignore_log_errors=())`
+### `render_cases(cases, *, width=640, height=480, timeout=60, allow_log_errors=False, ignore_log_errors=(), check_params=True)`
 
 1フレームで確かめられるケースを、AviUtl2を1回だけ起動してまとめて描き、`CaseResult` を返します（[説明](testing.md#ケースをまとめて描く)）。
 
@@ -90,6 +92,7 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 | `log` | 今回の起動でAviUtl2が出したログ全体 |
 | `log_lines(containing)` | `containing` を含むログの行 |
 | `log_errors` | エラーを示すログの行（`[ERROR]` と、Luaの実行時エラー `script exception`） |
+| `app_version` | 描画したAviUtl2の版（例: `"2.1.20 (2012000)"`）。ログの最初の行から読む。読めなければ `None` |
 | `render_ms` | フレーム番号 → 描画時間（ミリ秒）。AviUtl2のログから読む。同じフレームを何度か描いたとき（プレビュー）は最後の値 |
 
 `CaseResult`（`render_cases` の結果）:
@@ -107,6 +110,8 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 |---|---|
 | `AviUtl2Error` | 描画できなかったとき（時間切れ、フレームが範囲外、ログにエラーがある、など） |
 | `ImageMismatch` | 基準画像が無い、または一致しないとき（`AssertionError` の一種） |
+| `ScriptLoadError` | 置いたスクリプトを、AviUtl2の Lua で読み込めないとき（構文エラー、`local` の上限など）。AviUtl2を起動する前に起きる |
+| `ValueError` | 置いたスクリプトの効果に、設定行に無い項目名を渡したとき（`render` の `check_params`） |
 | `PackageError` | 配布物をインストール手順どおりに置けないとき |
 
 ## pytest を使わずに使う
@@ -129,7 +134,7 @@ project.write(work_dir / "project.aup2")
 result = render(environment, work_dir / "project.aup2", [0, 9], work_dir)
 ```
 
-基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。
+基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。`app_version` に描画したAviUtl2の版（`result.app_version`）を渡すと、基準画像を書くときに記録し、一致しないときに版の違いを知らせます。
 
 ケースを並べたプロジェクトは `cases_project(cases, width, height)` で作れます。
 
@@ -172,7 +177,13 @@ result = render(environment, work_dir / "project.aup2", [0], work_dir, preview=t
 
 ### テストがスキップされる（「AviUtl2 が見つかりません」）
 
-AviUtl2が `C:\Program Files\AviUtl2` 以外にあります。環境変数 `AVIUTL2_APP` か `--aviutl2-app` でフォルダを指定します。
+AviUtl2が `C:\Program Files\AviUtl2` 以外にあります。環境変数 `AVIUTL2_APP` か `--aviutl2-app=<フォルダ>` でフォルダを指定します。
+
+### 「rootdir が AviUtl2 のフォルダになっています」
+
+`--aviutl2-app "C:\Program Files\AviUtl2"` のように、値を空白で分けて渡しています。
+pytestはプラグインのオプションを知る前にrootdirを決めるので、値をテストのパスとみなします。設定ファイル（`pyproject.toml` など）が無いと、rootdirがAviUtl2のフォルダになり、作業フォルダをそこに作ろうとしてしまいます。
+`--aviutl2-app="C:\Program Files\AviUtl2"` のように `=` でつなげて渡すか、環境変数 `AVIUTL2_APP` を使います。
 
 ### 「ログにエラーがあります」で失敗する
 

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import warnings
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -23,9 +24,11 @@ from PIL import Image
 from aviutl2_pyrrhulina.compare import ImageComparison, ImageMismatch, compare_images
 from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_environment
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_frames_animation, write_report
+from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
 from aviutl2_pyrrhulina.package import Package
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, add_preview_capture, cases_project
 from aviutl2_pyrrhulina.runner import CaseResult, RenderResult, check_path_lengths, render, work_paths
+from aviutl2_pyrrhulina.script import unchecked_param_reasons, unknown_param_errors
 
 _WORK_DIR_NAME = ".aviutl2-pyrrhulina"
 _REPORT_NAME = "index.html"
@@ -80,17 +83,47 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--aviutl2-app",
         default=os.environ.get("AVIUTL2_APP", DEFAULT_APP_DIR),
-        help="複製元の AviUtl2 のフォルダ（既定: 環境変数 AVIUTL2_APP、無ければ %(default)s）",
+        help=(
+            "複製元の AviUtl2 のフォルダ。--aviutl2-app=<フォルダ> と = でつなげて渡す"
+            "（既定: 環境変数 AVIUTL2_APP、無ければ %(default)s）"
+        ),
     )
     group.addoption(
         "--aviutl2-update-baselines",
         action="store_true",
         help="比較せずに、今回の描画結果で基準画像を書き換える",
     )
+    group.addoption(
+        "--aviutl2-skip-script-check",
+        action="store_true",
+        help="置いたスクリプトを、起動する前に AviUtl2 の Lua で読み込んで確かめるのを省く",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "aviutl2: AviUtl2 を起動するテスト（fixture の使用で自動的に付く）")
+    _check_rootdir_is_not_app_dir(config)
+
+
+def _check_rootdir_is_not_app_dir(config: pytest.Config) -> None:
+    """rootdir が AviUtl2 のフォルダになっていれば、理由の分かる UsageError で止める。
+
+    pytest は、プラグインのオプションを知る前に rootdir を決める。そのため
+    「--aviutl2-app <フォルダ>」と値を分けて渡すと、値をテストのパスとみなし、
+    設定ファイル（pyproject.toml など）が無いときは rootdir がそのフォルダになる。
+    すると作業フォルダを AviUtl2 のフォルダ（Program Files など）に作ろうとして失敗し、
+    pytest のキャッシュを書くところで止まってしまうことがある。
+    値を分けて渡したときは、rootdir が AviUtl2 のフォルダそのものになるので、一致するかだけを見る。
+    その下（ポータブル版の data/Script の中で開発しているときなど）は正しい使い方なので止めない。
+    """
+    app_dir = Path(config.getoption("--aviutl2-app")).resolve()
+    if config.rootpath.resolve() != app_dir:
+        return
+    raise pytest.UsageError(
+        f"pytest の rootdir が AviUtl2 のフォルダになっています: {config.rootpath}\n"
+        "「--aviutl2-app <フォルダ>」と値を分けて渡すと、pytest が値をテストのパスとみなすためです。"
+        "「--aviutl2-app=<フォルダ>」の形で渡すか、環境変数 AVIUTL2_APP を使ってください。"
+    )
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -233,12 +266,23 @@ class AviUtl2:
         allow_log_errors: bool = False,
         ignore_log_errors: Sequence[str] = (),
         selected: TimelineObject | None = None,
+        check_params: bool = True,
     ) -> RenderResult:
         """project を開いて frames を描画する。
 
         selected を渡すと、そのオブジェクトをオブジェクト設定ウィンドウで選択し、プレビューとして描画する。
         selected のオブジェクトでは obj.getoption("gui") が true になる（渡さなければ false）。
+        置いたスクリプトの効果に、設定行に無い項目名を渡すと、起動する前に ValueError にする。
+        AviUtl2 は知らない項目を無視して既定値で描くので、打ち間違いに気づけないため。
+        わざと知らない項目を渡すときは check_params=False にする。
         """
+        if check_params:
+            # 確かめを省いた効果は、確かめが効いていないことに気づけるよう警告する。
+            for reason in unchecked_param_reasons(project, self.environment.scripts):
+                warnings.warn(reason, stacklevel=2)
+            errors = unknown_param_errors(project, self.environment.scripts)
+            if errors:
+                raise ValueError("\n".join(errors))
         project_path = self.evidence_dir / "project.aup2"
         # 証跡のフォルダはテスト名から作るので、長いテスト名だとパスが Windows の上限を超える。
         # フォルダを作る前に確かめ、超えるなら理由の分かるエラーにする。
@@ -254,6 +298,7 @@ class AviUtl2:
         self.record.animation_path = None
         self.record.render_ms = {}
         self.record.frame_labels = {}
+        self.record.app_version = None
         result = render(
             self.environment,
             project_path,
@@ -266,6 +311,7 @@ class AviUtl2:
         )
         self.record.frames = dict(result.image_paths)
         self.record.render_ms = dict(result.render_ms)
+        self.record.app_version = result.app_version
         if len(result.images) >= 2:
             # 動きのある絵柄は、静止画を並べるより動かしたほうが確かめやすい。
             self.record.animation_path = write_frames_animation(
@@ -282,6 +328,7 @@ class AviUtl2:
         timeout: float = 60,
         allow_log_errors: bool = False,
         ignore_log_errors: Sequence[str] = (),
+        check_params: bool = True,
     ) -> CaseResult:
         """1 フレームで確かめられるケースを、AviUtl2 を 1 回だけ起動してまとめて描く。
 
@@ -297,6 +344,7 @@ class AviUtl2:
             timeout=timeout,
             allow_log_errors=allow_log_errors,
             ignore_log_errors=ignore_log_errors,
+            check_params=check_params,
         )
         self.record.frame_labels = {frame: case_id for case_id, frame in frames.items()}
         images = {case_id: result.images[frame] for case_id, frame in frames.items()}
@@ -305,8 +353,17 @@ class AviUtl2:
     def assert_matches(
         self, actual: Image.Image, baseline_path: Path, *, tolerance: int = 0
     ) -> ImageComparison:
+        """actual を baseline_path の基準画像と比べる。
+
+        actual を描いた AviUtl2 の版は分からないので、このテストで最後に描画したときの版とみなす。
+        """
         comparison = compare_images(
-            actual, baseline_path, self.evidence_dir, tolerance=tolerance, update=self.update_baselines
+            actual,
+            baseline_path,
+            self.evidence_dir,
+            tolerance=tolerance,
+            update=self.update_baselines,
+            app_version=self.record.app_version,
         )
         # 一致しなくても一覧に載せられるよう、例外にする前に記録する。
         self.record.comparisons.append(comparison)
@@ -339,8 +396,10 @@ class AviUtl2:
         # 基準画像のファイル名と、比べる画像。
         if isinstance(result, CaseResult):
             targets = {f"{case_id}.png": image for case_id, image in result.images.items()}
+            app_version = result.render_result.app_version
         else:
             targets = {f"frame_{frame:05d}.png": image for frame, image in sorted(result.images.items())}
+            app_version = result.app_version
         comparisons = []
         for baseline_name, image in targets.items():
             comparison = compare_images(
@@ -349,6 +408,7 @@ class AviUtl2:
                 evidence_dir,
                 tolerance=tolerance,
                 update=self.update_baselines,
+                app_version=app_version,
             )
             # 一致しなくても一覧に載せられるよう、例外にする前に記録する。
             self.record.comparisons.append(comparison)
@@ -399,7 +459,25 @@ def aviutl2_environment(
     pytestconfig.stash[_CATALOG_FILES_KEY] = [
         installed_file.to_catalog() for installed_file in environment.installed_files
     ]
+    # 差し込み方が AviUtl2 と違って誤検出したときなどのために、オプションで外せるようにする。
+    if not pytestconfig.getoption("--aviutl2-skip-script-check"):
+        _check_scripts_load(environment)
     return environment
+
+
+def _check_scripts_load(environment: Environment) -> None:
+    """置いたスクリプトを AviUtl2 の Lua で読み込み、読み込めないものがあれば描画する前に止める。
+
+    構文エラーや local の上限は、AviUtl2 では描画したときのログにしか出ない。
+    セッションの fixture で止めるので、AviUtl2 を使うテストはすべて同じ理由でエラーになる。
+    """
+    try:
+        errors = check_scripts(environment.scripts, environment.root)
+    except LuaUnavailableError as error:
+        warnings.warn(f"スクリプトの読み込みの検査を省きました: {error}", stacklevel=2)
+        return
+    if errors:
+        raise ScriptLoadError("\n".join(["AviUtl2 が読み込めないスクリプトがあります:", *errors]))
 
 
 def app_folder_name(config: pytest.Config) -> str:

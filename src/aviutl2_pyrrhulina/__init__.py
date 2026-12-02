@@ -7,6 +7,7 @@ from aviutl2_pyrrhulina.compare import (
 )
 from aviutl2_pyrrhulina.environment import Environment, create_environment
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_report
+from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
 from aviutl2_pyrrhulina.package import (
     InstalledFile,
     InstallStep,
@@ -25,6 +26,13 @@ from aviutl2_pyrrhulina.project import (
     cases_project,
 )
 from aviutl2_pyrrhulina.runner import AviUtl2Error, CaseResult, RenderResult, render
+from aviutl2_pyrrhulina.script import (
+    ScriptDefinition,
+    SettingItem,
+    read_scripts,
+    unchecked_param_reasons,
+    unknown_param_errors,
+)
 from aviutl2_pyrrhulina.thumbnail import ThumbnailSizeWarning, make_thumbnail
 
 __all__ = [
@@ -38,22 +46,30 @@ __all__ = [
     "ImageMismatch",
     "InstallStep",
     "InstalledFile",
+    "LuaUnavailableError",
     "Package",
     "PackageError",
     "PreviewTarget",
     "Project",
     "RenderResult",
+    "ScriptDefinition",
+    "ScriptLoadError",
+    "SettingItem",
     "ThumbnailSizeWarning",
     "TimelineObject",
     "add_preview_capture",
     "assert_images_match",
     "cases_project",
+    "check_scripts",
     "compare_images",
     "create_environment",
     "file_hash",
     "install_package",
     "load_install_steps",
     "make_thumbnail",
+    "read_scripts",
     "render",
+    "unchecked_param_reasons",
+    "unknown_param_errors",
     "write_report",
 ]

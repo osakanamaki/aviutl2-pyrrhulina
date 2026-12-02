@@ -99,3 +99,61 @@ def test_mismatch_exception_carries_comparison(tmp_path: Path) -> None:
     assert [comparison.status for comparison in error.value.comparisons] == [
         ComparisonStatus.MISSING_BASELINE
     ]
+
+
+def test_update_records_aviutl2_version_in_png(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.png"
+
+    compare_images(
+        _image((10, 20, 30, 255)),
+        baseline,
+        tmp_path / "evidence",
+        update=True,
+        app_version="2.1.17 (2011700)",
+    )
+
+    with Image.open(baseline) as written:
+        assert written.info["aviutl2-version"] == "2.1.17 (2011700)"
+    comparison = compare_images(
+        _image((10, 20, 30, 255)), baseline, tmp_path / "evidence", app_version="2.1.17 (2011700)"
+    )
+    assert comparison.baseline_version == "2.1.17 (2011700)"
+
+
+def test_mismatch_mentions_that_aviutl2_version_changed(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.png"
+    compare_images(
+        _image((10, 20, 30, 255)),
+        baseline,
+        tmp_path / "evidence",
+        update=True,
+        app_version="2.1.17 (2011700)",
+    )
+
+    with pytest.raises(ImageMismatch) as error:
+        assert_images_match(
+            _image((99, 20, 30, 255)), baseline, tmp_path / "evidence", app_version="2.1.20 (2012000)"
+        )
+
+    assert "基準画像は AviUtl2 2.1.17 (2011700) で作成、今は 2.1.20 (2012000) です" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "current"),
+    [("2.1.20 (2012000)", "2.1.20 (2012000)"), (None, "2.1.20 (2012000)"), ("2.1.17 (2011700)", None)],
+)
+def test_mismatch_without_known_version_change_is_reported_as_before(
+    tmp_path: Path, recorded: str | None, current: str | None
+) -> None:
+    baseline = tmp_path / "baseline.png"
+    compare_images(
+        _image((10, 20, 30, 255)), baseline, tmp_path / "evidence", update=True, app_version=recorded
+    )
+
+    comparison = compare_images(
+        _image((99, 20, 30, 255)), baseline, tmp_path / "evidence", app_version=current
+    )
+
+    assert comparison.status == ComparisonStatus.MISMATCHED
+    assert not comparison.version_changed
+    assert "で作成" not in comparison.describe()

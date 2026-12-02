@@ -31,6 +31,10 @@ _RESULT_NOT_WRITTEN = "result file ("
 # [VERBOSE] [Render::RenderVideoWorker::...] rendered video frame [3](0) 3.262 ms
 _RENDERED_FRAME = re.compile(r"rendered video frame \[(\d+)\]\(\d+\) ([\d.]+) ms")
 
+# 起動したときに AviUtl2 がログの最初に出す行。例:
+# [12/02 11:19:31] [INFO] [wWinMain] Application Start: AviUtl ExEdit2 2.1.20 (2012000)
+_APPLICATION_START = re.compile(r"Application Start: AviUtl ExEdit2 (.+?)\s*$", re.MULTILINE)
+
 
 # Windows のパスの長さの上限（MAX_PATH の 260 から、終端の NUL を除いたもの）。
 # AviUtl2 も検証用プラグインも、これより長いパスのファイルを書けない。
@@ -84,6 +88,11 @@ class RenderResult:
         プレビュー表示のためにも描画が走るので、同じ行が複数回出る。回数は当てにできない。
         """
         return [line for line in self.log.splitlines() if containing in line]
+
+    @property
+    def app_version(self) -> str | None:
+        """描画した AviUtl2 の版（例: "2.1.20 (2012000)"）。ログから読めないときは None。"""
+        return parse_app_version(self.log)
 
     @property
     def log_errors(self) -> list[str]:
@@ -224,6 +233,12 @@ def parse_render_ms(log: str) -> dict[int, float]:
     for match in _RENDERED_FRAME.finditer(log):
         render_ms[int(match.group(1))] = float(match.group(2))
     return render_ms
+
+
+def parse_app_version(log: str) -> str | None:
+    """ログの「Application Start」の行から、AviUtl2 の版（例: "2.1.20 (2012000)"）を読む。"""
+    match = _APPLICATION_START.search(log)
+    return match.group(1) if match else None
 
 
 def _result_errors(job_lines: Sequence[str], result_text: str) -> list[str]:
