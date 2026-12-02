@@ -14,7 +14,7 @@
 
 | オプション | 説明 |
 |---|---|
-| `--aviutl2-app <フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2` |
+| `--aviutl2-app=<フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2`。値は `=` でつなげて渡します（[理由](#rootdir-が-aviutl2-のフォルダになっています)） |
 | `--aviutl2-update-baselines` | 比較せずに、今回の描画結果で基準画像を書き換える |
 | `-n <数>` | pytest-xdist を入れると、並列に実行できる（[説明](testing.md#並列に実行する-n)） |
 
@@ -176,7 +176,13 @@ result = render(environment, work_dir / "project.aup2", [0], work_dir, preview=t
 
 ### テストがスキップされる（「AviUtl2 が見つかりません」）
 
-AviUtl2が `C:\Program Files\AviUtl2` 以外にあります。環境変数 `AVIUTL2_APP` か `--aviutl2-app` でフォルダを指定します。
+AviUtl2が `C:\Program Files\AviUtl2` 以外にあります。環境変数 `AVIUTL2_APP` か `--aviutl2-app=<フォルダ>` でフォルダを指定します。
+
+### 「rootdir が AviUtl2 のフォルダになっています」
+
+`--aviutl2-app "C:\Program Files\AviUtl2"` のように、値を空白で分けて渡しています。
+pytestはプラグインのオプションを知る前にrootdirを決めるので、値をテストのパスとみなします。設定ファイル（`pyproject.toml` など）が無いと、rootdirがAviUtl2のフォルダになり、作業フォルダをそこに作ろうとしてしまいます。
+`--aviutl2-app="C:\Program Files\AviUtl2"` のように `=` でつなげて渡すか、環境変数 `AVIUTL2_APP` を使います。
 
 ### 「ログにエラーがあります」で失敗する
 

@@ -83,7 +83,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--aviutl2-app",
         default=os.environ.get("AVIUTL2_APP", DEFAULT_APP_DIR),
-        help="複製元の AviUtl2 のフォルダ（既定: 環境変数 AVIUTL2_APP、無ければ %(default)s）",
+        help=(
+            "複製元の AviUtl2 のフォルダ。--aviutl2-app=<フォルダ> と = でつなげて渡す"
+            "（既定: 環境変数 AVIUTL2_APP、無ければ %(default)s）"
+        ),
     )
     group.addoption(
         "--aviutl2-update-baselines",
@@ -94,6 +97,26 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "aviutl2: AviUtl2 を起動するテスト（fixture の使用で自動的に付く）")
+    _check_rootdir_is_not_app_dir(config)
+
+
+def _check_rootdir_is_not_app_dir(config: pytest.Config) -> None:
+    """rootdir が AviUtl2 のフォルダになっていれば、理由の分かる UsageError で止める。
+
+    pytest は、プラグインのオプションを知る前に rootdir を決める。そのため
+    「--aviutl2-app <フォルダ>」と値を分けて渡すと、値をテストのパスとみなし、
+    設定ファイル（pyproject.toml など）が無いときは rootdir がそのフォルダになる。
+    すると作業フォルダを AviUtl2 のフォルダ（Program Files など）に作ろうとして失敗し、
+    pytest のキャッシュを書くところで止まってしまうことがある。
+    """
+    app_dir = Path(config.getoption("--aviutl2-app")).resolve()
+    if not config.rootpath.resolve().is_relative_to(app_dir):
+        return
+    raise pytest.UsageError(
+        f"pytest の rootdir が AviUtl2 のフォルダになっています: {config.rootpath}\n"
+        "「--aviutl2-app <フォルダ>」と値を分けて渡すと、pytest が値をテストのパスとみなすためです。"
+        "「--aviutl2-app=<フォルダ>」の形で渡すか、環境変数 AVIUTL2_APP を使ってください。"
+    )
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

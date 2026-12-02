@@ -68,7 +68,7 @@ Gitで管理している場合は、作業フォルダを `.gitignore` に追加
 .aviutl2-pyrrhulina/
 ```
 
-AviUtl2は `C:\Program Files\AviUtl2` にあるものを使います。別の場所にあるときは、環境変数 `AVIUTL2_APP` か pytest の `--aviutl2-app` で指定します。
+AviUtl2は `C:\Program Files\AviUtl2` にあるものを使います。別の場所にあるときは、環境変数 `AVIUTL2_APP` か pytest の `--aviutl2-app=<フォルダ>`（`=` でつなげる）で指定します。
 
 ## 最短手順
 
