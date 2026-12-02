@@ -61,6 +61,8 @@
 
 ケースidが空、またはファイル名に使えない文字を含むと `ValueError` になります。その他の引数は `render` と同じです。
 
+Luaの状態（グローバル変数や `package.loaded`）はケースをまたいで残ります。前の描画の結果で次の描画の結果が変わるスクリプトでは、ケースごとに `render` で描きます（[説明](testing.md#ケースをまとめて描く)）。
+
 ### `assert_snapshot(result, *, name="", tolerance=0)`
 
 `result` の全フレームを、テスト名から決まる基準画像と比べます。一致しないと `ImageMismatch`。
