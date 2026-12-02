@@ -4,7 +4,7 @@
 - [fixture](#fixture)
 - [`aviutl2` fixture のメソッド](#aviutl2-fixture-のメソッド)
 - [プロジェクトの組み立て](#プロジェクトの組み立て)
-- [`RenderResult`](#renderresult)
+- [`RenderResult`・`CaseResult`](#renderresultcaseresult)
 - [例外](#例外)
 - [pytest を使わずに使う](#pytest-を使わずに使う)
 - [作業フォルダ](#作業フォルダ)
@@ -16,6 +16,7 @@
 |---|---|
 | `--aviutl2-app <フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2` |
 | `--aviutl2-update-baselines` | 比較せずに、今回の描画結果で基準画像を書き換える |
+| `-n <数>` | pytest-xdist を入れると、並列に実行できる（[説明](testing.md#並列に実行する-n)） |
 
 | マーカー | 説明 |
 |---|---|
@@ -31,7 +32,7 @@
 | `aviutl2_plugins` | session | AviUtl2の `Plugin` フォルダに置くファイルかフォルダの並び。既定は空（[プラグインと配布物の検査](package.md)） |
 | `aviutl2_package` | session | 配布物とインストール手順（`Package`）。指定すると手順どおりに置いてから検査する。既定は `None` |
 | `aviutl2_baselines` | function | `assert_snapshot` の基準画像を置くフォルダ。既定はテストファイルと同じ場所の `baselines` |
-| `aviutl2_environment` | session | 検証用の環境（`Environment`）。テストのセッションごとに1回作り直す |
+| `aviutl2_environment` | session | 検証用の環境（`Environment`）。テストのセッションごとに1回作り直す（並列のときはワーカーごと） |
 | `aviutl2` | function | テストから使う入口（下記） |
 
 ## `aviutl2` fixture のメソッド
@@ -49,9 +50,23 @@
 | `ignore_log_errors` | 例外にしないエラー行に含まれる文字列の並び |
 | `selected` | 選択するオブジェクト（`TimelineObject`）。渡すとプレビューとして描画し、そのオブジェクトの `obj.getoption("gui")` が `true` になる（[説明](testing.md#選択中のオブジェクトとして描画するobjgetoptiongui)）。`project.objects` に無いと `ValueError` |
 
+### `render_cases(cases, *, width=640, height=480, timeout=60, allow_log_errors=False, ignore_log_errors=())`
+
+1フレームで確かめられるケースを、AviUtl2を1回だけ起動してまとめて描き、`CaseResult` を返します（[説明](testing.md#ケースをまとめて描く)）。
+
+| 引数 | 説明 |
+|---|---|
+| `cases` | ケースid → 1つのオブジェクトに付ける効果（`Effect`）の並び、の辞書。並べた順にフレーム 0, 1, 2… に置く |
+| `width`・`height` | プロジェクトの大きさ |
+
+ケースidは基準画像のファイル名（`<ケースid>.png`）になるので、次のときは `ValueError` になります。空、ファイル名に使えない文字を含む、末尾が空白かピリオド、Windowsの予約名（`CON`・`NUL`・`COM1` など）、大文字と小文字の違いだけのケースidがほかにある。その他の引数は `render` と同じです。
+
+Luaの状態（グローバル変数や `package.loaded`）はケースをまたいで残ります。前の描画の結果で次の描画の結果が変わるスクリプトでは、ケースごとに `render` で描きます（[説明](testing.md#ケースをまとめて描く)）。
+
 ### `assert_snapshot(result, *, name="", tolerance=0)`
 
 `result` の全フレームを、テスト名から決まる基準画像と比べます。一致しないと `ImageMismatch`。
+`result` に `CaseResult` を渡すと、基準画像はケースidで決まります（`<テスト名>/<ケースid>.png`）。
 同じテストで同じ `name` を2回使ったり、`name` にファイル名に使えない文字が含まれたりすると `ValueError` になります。
 
 ### `assert_matches(actual, baseline_path, *, tolerance=0)`
@@ -66,7 +81,7 @@
 | `TimelineObject(layer, start, end, effects, midpoints=())` | 1フレームだけのオブジェクトは `start == end`。`midpoints` は中間点のフレーム番号 |
 | `Effect(name, params={})` | 効果の名前と、項目名→値の辞書。値は `.aup2` に書かれている形 |
 
-## `RenderResult`
+## `RenderResult`・`CaseResult`
 
 | 属性・メソッド | 説明 |
 |---|---|
@@ -75,6 +90,16 @@
 | `log` | 今回の起動でAviUtl2が出したログ全体 |
 | `log_lines(containing)` | `containing` を含むログの行 |
 | `log_errors` | エラーを示すログの行（`[ERROR]` と、Luaの実行時エラー `script exception`） |
+| `render_ms` | フレーム番号 → 描画時間（ミリ秒）。AviUtl2のログから読む。同じフレームを何度か描いたとき（プレビュー）は最後の値 |
+
+`CaseResult`（`render_cases` の結果）:
+
+| 属性 | 説明 |
+|---|---|
+| `images` | ケースid → 描画結果 |
+| `frames` | ケースid → 置いたフレーム番号 |
+| `render_ms` | ケースid → 描画時間（ミリ秒） |
+| `render_result` | 元の `RenderResult`（ログなど） |
 
 ## 例外
 
@@ -106,6 +131,8 @@ result = render(environment, work_dir / "project.aup2", [0, 9], work_dir)
 
 基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。
 
+ケースを並べたプロジェクトは `cases_project(cases, width, height)` で作れます。
+
 選択中のオブジェクトとして描画するときは、`add_preview_capture` で受け取り用のオブジェクトを足し、返ってきた `PreviewTarget` を `render` の `preview` に渡します。
 
 ```python
@@ -124,7 +151,8 @@ result = render(environment, work_dir / "project.aup2", [0], work_dir, preview=t
 ```text
 .aviutl2-pyrrhulina/
 ├─ app/                  検証用の環境（AviUtl2の複製）。data フォルダはセッションごとに作り直す
-├─ package-tmp/          配布物を展開する一時フォルダ（{tmp}）
+├─ app-package-tmp/      配布物を展開する一時フォルダ（{tmp}）
+├─ app-gw0/ …            並列実行のときの、ワーカーごとの検証用の環境（app-gw0-package-tmp なども同様）
 ├─ evidence/
 │  ├─ index.html         証跡の一覧
 │  └─ <テスト名>/         テストごとの証跡（テストを始めるときに消して作り直す）
@@ -133,7 +161,8 @@ result = render(environment, work_dir / "project.aup2", [0], work_dir, preview=t
 │     ├─ frame_00000.png 描画したフレーム
 │     ├─ frames.webp     描画したフレームのアニメーション
 │     └─ ...             基準画像と比べたときの今回の画像（*.actual.png）と差分（*.diff.png）
-└─ thumbnail/            動くサムネイルを作るときの途中のファイル
+├─ app-thumbnail/        動くサムネイルをテストから作るときの途中のファイル
+└─ thumbnail/            動くサムネイルをコマンドで作るときの途中のファイル
 ```
 
 検証用の環境では、`app/` に `data` フォルダを作ることで、AviUtl2の設定の保存先を普段の `C:\ProgramData\aviutl2` から切り替えています。

@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from aviutl2_pyrrhulina.pytest_plugin import _check_case_ids
+
 _CONFTEST = """
 import pytest
 from aviutl2_pyrrhulina.environment import Environment
@@ -19,6 +21,8 @@ _HELPERS = """
 
 import pytest
 from PIL import Image
+
+from aviutl2_pyrrhulina.pytest_plugin import _check_case_ids
 from aviutl2_pyrrhulina import RenderResult
 
 def result(*frames):
@@ -151,3 +155,49 @@ def test_snapshot_comparisons_appear_in_report(pytester: pytest.Pytester) -> Non
     text = (pytester.path / ".aviutl2-pyrrhulina" / "evidence" / "index.html").read_text(encoding="utf-8")
     assert "frame_00000.actual.png" in text
     assert "frame_00000.diff.png" in text
+
+
+_CASE_HELPERS = """
+
+from PIL import Image
+
+from aviutl2_pyrrhulina.pytest_plugin import _check_case_ids
+from aviutl2_pyrrhulina import CaseResult, RenderResult
+
+def cases(*case_ids):
+    images = {case_id: Image.new("RGBA", (4, 4), (255, 0, 0, 255)) for case_id in case_ids}
+    frames = {case_id: frame for frame, case_id in enumerate(case_ids)}
+    return CaseResult(images, frames, RenderResult({}, ""))
+"""
+
+
+def test_case_snapshots_are_named_by_case_id(pytester: pytest.Pytester) -> None:
+    pytester.makeconftest(_CONFTEST)
+    pytester.makepyfile(
+        test_sample=_CASE_HELPERS + "def test_draw(aviutl2):\n    aviutl2.assert_snapshot(cases('b', 'a'))\n"
+    )
+    folder = pytester.path / "baselines" / "test_sample" / "test_draw"
+
+    pytester.runpytest("--aviutl2-update-baselines").assert_outcomes(passed=1)
+
+    assert sorted(path.name for path in folder.iterdir()) == ["a.png", "b.png"]
+    # 並べ替えても、同じケース id の基準画像と比べる。
+    pytester.makepyfile(
+        test_sample=_CASE_HELPERS + "def test_draw(aviutl2):\n    aviutl2.assert_snapshot(cases('a', 'b'))\n"
+    )
+    pytester.runpytest().assert_outcomes(passed=1)
+
+
+@pytest.mark.parametrize("case_id", ["", "a/b", "a\tb", "a.", "a ", "CON", "nul", "com1.x"])
+def test_case_id_that_cannot_be_a_file_name_is_an_error(case_id: str) -> None:
+    with pytest.raises(ValueError, match="ケース id"):
+        _check_case_ids([case_id])
+
+
+def test_case_ids_differing_only_in_case_are_an_error() -> None:
+    with pytest.raises(ValueError, match="大文字と小文字"):
+        _check_case_ids(["small", "Small"])
+
+
+def test_usual_case_ids_are_allowed() -> None:
+    _check_case_ids(["small", "large", "v1.2", "CONSOLE", "負の値"])

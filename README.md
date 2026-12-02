@@ -1,8 +1,8 @@
 # 🐠ピルリナ（aviutl2-pyrrhulina）
 
 [![CI](https://img.shields.io/github/actions/workflow/status/osakanamaki/aviutl2-pyrrhulina/ci.yml?branch=main&label=CI)](https://github.com/osakanamaki/aviutl2-pyrrhulina/actions/workflows/ci.yml)
-[![検証済みのAviUtl2](https://img.shields.io/badge/AviUtl2-2.1.17-blue)](https://spring-fragrance.mints.ne.jp/aviutl/)
-[![SDK](https://img.shields.io/badge/SDK-2026%2F11%2F14-blue)](https://github.com/aviutl2/aviutl2_sdk_mirror)
+[![検証済みのAviUtl2](https://img.shields.io/badge/AviUtl2-2.1.20-blue)](https://spring-fragrance.mints.ne.jp/aviutl/)
+[![SDK](https://img.shields.io/badge/SDK-2026%2F11%2F28-blue)](https://github.com/aviutl2/aviutl2_sdk_mirror)
 
 pytestを用いてAviUtl2のスクリプトを実際に動かし、描画結果とログを検証するためのツールです。
 
@@ -20,6 +20,7 @@ pytestを用いてAviUtl2のスクリプトを実際に動かし、描画結果�
 | [描画結果とログの検査](docs/testing.md) | プロジェクトを組み立ててAviUtl2で描画し、画像とログをpytestで検査します |
 | [選択中のオブジェクトとして描画](docs/testing.md#選択中のオブジェクトとして描画するobjgetoptiongui) | オブジェクトを選択した状態のプレビューとして描画し、`obj.getoption("gui")` が `true` になる動きを検査します |
 | [スナップショット](docs/testing.md#全フレームを基準画像と比べるスナップショット) | 描画した全フレームを、目で確かめて残した基準画像と比べ、デグレを見つけます |
+| [テストを速くする](docs/testing.md#テストを速くする) | ケースを1回の起動でまとめて描いたり、並列（pytest-xdist）に実行したりできます |
 | [証跡の一覧](docs/testing.md#描画結果を目で確かめる) | 描画結果・基準画像との差分・アニメーションを、ブラウザでまとめて確認できます |
 | [プラグインと配布物の検査](docs/package.md) | プラグインを置いて検査したり、配布物をカタログのインストール手順どおりに置いて検査したりします。カタログに登録するハッシュ値（XXH3_128）も出せます |
 | [動くサムネイル](docs/thumbnail.md) | 描画結果から、[AviUtl2 Catalog](https://github.com/Neosku/aviutl2-catalog) 用のアニメーションWebP/GIFを作ります |
@@ -47,7 +48,6 @@ pytestを用いてAviUtl2のスクリプトを実際に動かし、描画結果�
 - AviUtl2 2.1.17 以上（検証済みのバージョンは上のバッジに示します）
 - Python 3.12 以上
 - 検証のたびに、実際にAviUtl2のウィンドウが一瞬表示されます。画面のない環境では動きません。
-- テストの並列実行（pytest-xdist）には対応していません。並列で実行すると、AviUtl2を起動するテストはエラーになります。
 
 ## インストール
 

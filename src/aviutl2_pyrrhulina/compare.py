@@ -1,8 +1,10 @@
 """描画結果を基準画像と比べる。"""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from PIL import Image, ImageChops
 
@@ -44,6 +46,29 @@ class ImageComparison:
                 f"{self.baseline_path}\n今回の画像: {self.actual_path}\n差分: {self.diff_path}"
             )
         return f"{self.status.value}: {self.baseline_path}"
+
+    def to_dict(self) -> dict[str, object]:
+        """並列実行のワーカーからコントローラーへ渡すための、JSON にできる形。"""
+        return {
+            "status": self.status.name,
+            "baseline_path": str(self.baseline_path),
+            "actual_path": str(self.actual_path),
+            "diff_path": None if self.diff_path is None else str(self.diff_path),
+            "max_difference": self.max_difference,
+            "tolerance": self.tolerance,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "ImageComparison":
+        diff_path = data["diff_path"]
+        return cls(
+            ComparisonStatus[data["status"]],
+            Path(data["baseline_path"]),
+            Path(data["actual_path"]),
+            None if diff_path is None else Path(diff_path),
+            data["max_difference"],
+            data["tolerance"],
+        )
 
 
 class ImageMismatch(AssertionError):

@@ -8,8 +8,10 @@ import html
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from PIL import Image
@@ -55,6 +57,42 @@ class EvidenceRecord:
     # 最後に描画したフレームを動きとして見るためのアニメーション（2 フレーム以上のとき）。
     animation_path: Path | None = None
     comparisons: list[ImageComparison] = field(default_factory=list)
+    # フレームごとの描画時間（ミリ秒）。AviUtl2 のログから読む。
+    render_ms: dict[int, float] = field(default_factory=dict)
+    # render_cases で描いたときの、フレームごとのケース id。
+    frame_labels: dict[int, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        """並列実行のワーカーからコントローラーへ渡すための、JSON にできる形。
+
+        フレーム番号は JSON のキーにすると文字列になるので、[番号, 値] の組の並びにする。
+        """
+        return {
+            "test_id": self.test_id,
+            "evidence_dir": str(self.evidence_dir),
+            "outcome": self.outcome,
+            "failure_text": self.failure_text,
+            "frames": [[frame, str(path)] for frame, path in self.frames.items()],
+            "animation_path": None if self.animation_path is None else str(self.animation_path),
+            "comparisons": [comparison.to_dict() for comparison in self.comparisons],
+            "render_ms": [[frame, ms] for frame, ms in self.render_ms.items()],
+            "frame_labels": [[frame, label] for frame, label in self.frame_labels.items()],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "EvidenceRecord":
+        animation_path = data["animation_path"]
+        return cls(
+            test_id=data["test_id"],
+            evidence_dir=Path(data["evidence_dir"]),
+            outcome=data["outcome"],
+            failure_text=data["failure_text"],
+            frames={frame: Path(path) for frame, path in data["frames"]},
+            animation_path=None if animation_path is None else Path(animation_path),
+            comparisons=[ImageComparison.from_dict(comparison) for comparison in data["comparisons"]],
+            render_ms={frame: ms for frame, ms in data["render_ms"]},
+            frame_labels={frame: label for frame, label in data["frame_labels"]},
+        )
 
     @property
     def project_path(self) -> Path:
@@ -97,15 +135,21 @@ img.checker {
 .comparison { border-top: 1px dashed #ccc; padding-top: 6px; margin-top: 6px; }
 .status-ng { color: #c33; font-weight: bold; }
 .status-ok { color: #393; font-weight: bold; }
+section.not-run { color: #666; }
 """
 
 
-def write_report(path: Path, records: Sequence[EvidenceRecord]) -> Path:
-    """records の一覧を path（index.html）に書く。"""
+def write_report(path: Path, records: Sequence[EvidenceRecord], not_run_dirs: Sequence[Path] = ()) -> Path:
+    """records の一覧を path（index.html）に書く。
+
+    not_run_dirs は、前回までの証跡のうち今回は実行しなかったテストのフォルダ。一覧の終わりに名前だけ載せる。
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     ordered = sorted(records, key=lambda record: (_OUTCOME_ORDER.get(record.outcome, 1), record.test_id))
     failed_count = sum(1 for record in records if record.outcome == "failed")
     sections = [_record_html(record, path.parent) for record in ordered]
+    if not_run_dirs:
+        sections.append(_not_run_html(not_run_dirs, path.parent))
     document = "\n".join(
         [
             "<!doctype html>",
@@ -150,7 +194,8 @@ def _record_html(record: EvidenceRecord, base_dir: Path) -> str:
     if record.frames:
         parts.append("<h3>描画したフレーム</h3>")
         figures = [
-            _figure(image_path, f"フレーム {frame}", base_dir) for frame, image_path in record.frames.items()
+            _figure(image_path, _frame_caption(record, frame), base_dir)
+            for frame, image_path in record.frames.items()
         ]
         if record.animation_path is not None and record.animation_path.exists():
             figures.append(_figure(record.animation_path, "アニメーション", base_dir))
@@ -162,6 +207,33 @@ def _record_html(record: EvidenceRecord, base_dir: Path) -> str:
 
     parts.append("</section>")
     return "\n".join(parts)
+
+
+def _frame_caption(record: EvidenceRecord, frame: int) -> str:
+    """例: 「フレーム 3（negative） 3.26 ms」"""
+    caption = f"フレーム {frame}"
+    if frame in record.frame_labels:
+        caption += f"（{record.frame_labels[frame]}）"
+    if frame in record.render_ms:
+        caption += f" {record.render_ms[frame]:.2f} ms"
+    return caption
+
+
+def _not_run_html(not_run_dirs: Sequence[Path], base_dir: Path) -> str:
+    items = []
+    for folder in sorted(not_run_dirs, key=lambda folder: folder.name):
+        updated = datetime.fromtimestamp(folder.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        items.append(f"<li>{_link(folder, folder.name, base_dir)}（{updated}）</li>")
+    return "\n".join(
+        [
+            '<section class="not-run">',
+            "<h2>今回は実行していないテストの証跡</h2>",
+            "<p>前回までの結果です。今回の結果と取り違えないよう注意してください。"
+            "絞り込まずに全テストを実行すると消えます。</p>",
+            f"<ul>{''.join(items)}</ul>",
+            "</section>",
+        ]
+    )
 
 
 def _comparison_html(comparison: ImageComparison, base_dir: Path) -> str:

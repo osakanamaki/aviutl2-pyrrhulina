@@ -1,6 +1,7 @@
 """AviUtl2 を起動し、検証用プラグインにフレームを描画させて結果を受け取る。"""
 
 import os
+import re
 import struct
 import subprocess
 from collections.abc import Iterable, Sequence
@@ -24,6 +25,11 @@ MINIMUM_AVIUTL2_VERSION = "2.1.17"
 _VERSION_NOT_SUPPORTED = "version not supported"
 # 検証用プラグインが結果ファイルを書けなかったとき、ログに出す文言（cannot write / cannot rename）。
 _RESULT_NOT_WRITTEN = "result file ("
+
+
+# 描画のたびに AviUtl2 がログに出す行（FileLogLevel=1 のとき）。例:
+# [VERBOSE] [Render::RenderVideoWorker::...] rendered video frame [3](0) 3.262 ms
+_RENDERED_FRAME = re.compile(r"rendered video frame \[(\d+)\]\(\d+\) ([\d.]+) ms")
 
 
 # Windows のパスの長さの上限（MAX_PATH の 260 から、終端の NUL を除いたもの）。
@@ -69,6 +75,8 @@ class RenderResult:
     log: str
     # 証跡として保存した各フレームの PNG。
     image_paths: dict[int, Path] = field(default_factory=dict)
+    # フレームごとの描画時間（ミリ秒）。PC によって大きく変わるので、比べるときは比を使う。
+    render_ms: dict[int, float] = field(default_factory=dict)
 
     def log_lines(self, containing: str) -> list[str]:
         """スクリプトの print は「[SCRIPT] [スクリプト名] 本文」の形で出る。
@@ -81,6 +89,22 @@ class RenderResult:
     def log_errors(self) -> list[str]:
         """エラーを示すログ行。Lua の実行時エラーは [WARN] の "script exception" として出る。"""
         return [line for line in self.log.splitlines() if "[ERROR]" in line or "script exception" in line]
+
+
+@dataclass(frozen=True)
+class CaseResult:
+    """render_cases の結果。ケース id ごとに、そのケースを描いた画像を引ける。"""
+
+    images: dict[str, Image.Image]
+    # ケース id と、そのケースを置いたフレーム番号。
+    frames: dict[str, int]
+    render_result: RenderResult
+
+    @property
+    def render_ms(self) -> dict[str, float]:
+        """ケースごとの描画時間（ミリ秒）。"""
+        frame_ms = self.render_result.render_ms
+        return {case_id: frame_ms[frame] for case_id, frame in self.frames.items() if frame in frame_ms}
 
 
 def render(
@@ -179,13 +203,27 @@ def render(
         image_paths[frame] = raw_path.with_suffix(".png")
         images[frame].save(image_paths[frame])
         raw_path.unlink()
-    result = RenderResult(images, log, image_paths)
+    rendered_ms = parse_render_ms(log)
+    render_ms = {frame: rendered_ms[frame] for frame in raw_paths if frame in rendered_ms}
+    result = RenderResult(images, log, image_paths, render_ms)
     unexpected = [
         line for line in result.log_errors if not any(ignored in line for ignored in ignore_log_errors)
     ]
     if unexpected and not allow_log_errors:
         raise AviUtl2Error("\n".join(["ログにエラーがあります:", *unexpected, f"ログ: {log_path}"]))
     return result
+
+
+def parse_render_ms(log: str) -> dict[int, float]:
+    """ログから、フレームごとの描画時間（ミリ秒）を読む。
+
+    プレビューでは、起動直後の表示や隣のフレームを挟むために、同じフレームが何度か描かれる。
+    そのときは、最後に描いたときの時間にする（受け取った画像に一番近いもの）。
+    """
+    render_ms: dict[int, float] = {}
+    for match in _RENDERED_FRAME.finditer(log):
+        render_ms[int(match.group(1))] = float(match.group(2))
+    return render_ms
 
 
 def _result_errors(job_lines: Sequence[str], result_text: str) -> list[str]:
