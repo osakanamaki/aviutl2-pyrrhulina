@@ -108,6 +108,8 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 |---|---|
 | `AviUtl2Error` | 描画できなかったとき（時間切れ、フレームが範囲外、ログにエラーがある、など） |
 | `ImageMismatch` | 基準画像が無い、または一致しないとき（`AssertionError` の一種） |
+| `ScriptLoadError` | 置いたスクリプトを、AviUtl2の Lua で読み込めないとき（構文エラー、`local` の上限など）。AviUtl2を起動する前に起きる |
+| `ValueError` | 置いたスクリプトの効果に、設定行に無い項目名を渡したとき（`render` の `check_params`） |
 | `PackageError` | 配布物をインストール手順どおりに置けないとき |
 
 ## pytest を使わずに使う

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import warnings
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -23,6 +24,7 @@ from PIL import Image
 from aviutl2_pyrrhulina.compare import ImageComparison, ImageMismatch, compare_images
 from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_environment
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_frames_animation, write_report
+from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
 from aviutl2_pyrrhulina.package import Package
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, add_preview_capture, cases_project
 from aviutl2_pyrrhulina.runner import CaseResult, RenderResult, check_path_lengths, render, work_paths
@@ -410,7 +412,23 @@ def aviutl2_environment(
     pytestconfig.stash[_CATALOG_FILES_KEY] = [
         installed_file.to_catalog() for installed_file in environment.installed_files
     ]
+    _check_scripts_load(environment)
     return environment
+
+
+def _check_scripts_load(environment: Environment) -> None:
+    """置いたスクリプトを AviUtl2 の Lua で読み込み、読み込めないものがあれば描画する前に止める。
+
+    構文エラーや local の上限は、AviUtl2 では描画したときのログにしか出ない。
+    セッションの fixture で止めるので、AviUtl2 を使うテストはすべて同じ理由でエラーになる。
+    """
+    try:
+        errors = check_scripts(environment.scripts, environment.root)
+    except LuaUnavailableError as error:
+        warnings.warn(f"スクリプトの読み込みの検査を省きました: {error}", stacklevel=2)
+        return
+    if errors:
+        raise ScriptLoadError("\n".join(["AviUtl2 が読み込めないスクリプトがあります:", *errors]))
 
 
 def app_folder_name(config: pytest.Config) -> str:

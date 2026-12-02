@@ -175,6 +175,21 @@ with pytest.raises(AviUtl2Error, match="script exception"):
     aviutl2.render(project, [0])
 ```
 
+### 読み込めないスクリプト（起動する前に確かめる）
+
+構文エラーや、設定項目と本文の最上位の `local` を合わせて200個という上限は、AviUtl2では描画したときのログにしか出ません。
+ピルリナは、検証用の環境を作った直後に、置いたスクリプトをAviUtl2に同梱のLua（`luaJIT.dll`、`--script:lua` なら `lua.dll`）で読み込んでみます。
+読み込めないスクリプトがあると、AviUtl2を起動する前に `ScriptLoadError` で止めます（AviUtl2を使うテストは、すべて同じ理由でエラーになります）。
+
+```text
+ScriptLoadError: AviUtl2 が読み込めないスクリプトがあります:
+my-script-dev/my-effect.anm2:3: unexpected symbol near 'if'
+```
+
+- AviUtl2と同じく、設定項目を `local 変数名=値;` として1行目の前に差し込んでから読み込みます。行番号は元のファイルと同じです。
+- 読み込む（コンパイルする）だけで実行はしないので、実行時のエラー（`nil` の参照など）は、描画しないと分かりません。
+- 64ビットのPythonが必要です。Luaを読み込めないときは、警告を出してこの検査だけを省きます。
+
 ## 全フレームを基準画像と比べる（スナップショット）
 
 `assert_snapshot` は、描画した全フレームを、テスト名から自動で決まる基準画像と比べます。

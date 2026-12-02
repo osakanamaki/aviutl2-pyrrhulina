@@ -309,3 +309,50 @@ def test_cases_are_rendered_by_one_launch_and_named_by_id(aviutl2: AviUtl2) -> N
     assert set(result.render_ms) == {"small", "large"}
     assert aviutl2.record.frame_labels == {0: "small", 1: "large"}
     aviutl2.assert_snapshot(result)
+
+
+_BROKEN_SCRIPT_CONFTEST = """
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture(scope="session")
+def aviutl2_scripts():
+    return {"mine": Path(__file__).parent / "scripts"}
+"""
+
+_BROKEN_SCRIPT_TESTS = """
+def test_first(aviutl2):
+    raise AssertionError("ここまで来ない")
+
+
+def test_second(aviutl2):
+    raise AssertionError("ここまで来ない")
+"""
+
+
+@pytest.mark.aviutl2
+def test_script_that_cannot_load_stops_before_rendering(
+    pytester: pytest.Pytester, pytestconfig: pytest.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_dir = Path(pytestconfig.getoption("--aviutl2-app"))
+    if not (app_dir / "aviutl2.exe").exists():
+        pytest.skip(f"AviUtl2 が見つかりません: {app_dir}")
+    pytester.makeconftest(_BROKEN_SCRIPT_CONFTEST)
+    pytester.makepyfile(test_broken=_BROKEN_SCRIPT_TESTS)
+    scripts = pytester.path / "scripts"
+    scripts.mkdir()
+    (scripts / "broken.obj2").write_text("--track@a:A,0,1,0\nlocal x =\nif\n", encoding="utf-8")
+
+    # 別のプロセスの出力を UTF-8 で読むため（既定は Windows のコードページになる）。
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
+
+    # 「--aviutl2-app <フォルダ>」と分けて渡すと、pytest は rootdir を決めるときに値をテストのパスとみなし、
+    # rootdir が AviUtl2 のフォルダになってしまう。「=」でつなげて渡す。
+    result = pytester.runpytest_subprocess(f"--aviutl2-app={app_dir}", timeout=120)
+
+    # セッションの fixture で止まるので、どのテストも同じ理由でエラーになる（AviUtl2 は起動しない）。
+    result.assert_outcomes(errors=2)
+    result.stdout.fnmatch_lines(["*ScriptLoadError: AviUtl2 が読み込めないスクリプトがあります:*"])
+    result.stdout.fnmatch_lines(["*mine/broken.obj2:3: unexpected symbol near 'if'*"])
