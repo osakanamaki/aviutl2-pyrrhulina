@@ -105,3 +105,32 @@ def test_stale_evidence_is_kept_when_files_are_given(pytester: pytest.Pytester) 
     pytester.runpytest("test_sample_0.py").assert_outcomes(passed=1)
 
     assert other_dir.exists()
+
+
+def test_stale_evidence_is_kept_when_last_failed_skips_files(pytester: pytest.Pytester) -> None:
+    evidence_dir = _setup(pytester, 1)
+    pytester.makepyfile(test_failing="def test_fail(aviutl2):\n    assert False\n")
+    pytester.runpytest().assert_outcomes(passed=1, failed=1)
+    other_dir = next(path for path in evidence_dir.iterdir() if "test_red_0" in path.name)
+
+    # --lf は、失敗しなかった test_sample_0.py を集めずに飛ばす（外したテストに数えない）。
+    pytester.runpytest("--lf").assert_outcomes(failed=1)
+
+    assert other_dir.exists()
+
+
+def test_stale_evidence_is_kept_when_run_from_subfolder(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence_dir = _setup(pytester, 1)
+    # ルートを pytester.path に固定する（ini が無いと、実行したフォルダがルートになる）。
+    pytester.makeini("[pytest]\n")
+    sub_dir = pytester.mkpydir("sub")
+    (sub_dir / "test_sub.py").write_text("def test_sub(aviutl2):\n    aviutl2.record\n", encoding="utf-8")
+    pytester.runpytest().assert_outcomes(passed=2)
+    other_dir = next(path for path in evidence_dir.iterdir() if "test_red_0" in path.name)
+
+    monkeypatch.chdir(sub_dir)
+    pytester.runpytest().assert_outcomes(passed=1)
+
+    assert other_dir.exists()

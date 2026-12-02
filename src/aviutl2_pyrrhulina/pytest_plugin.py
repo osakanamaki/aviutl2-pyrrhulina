@@ -180,10 +180,24 @@ def _stale_evidence_dirs(evidence_dir: Path, collected_names: set[str]) -> list[
 def _ran_all_tests(config: pytest.Config, deselected_count: int) -> bool:
     """絞り込まずに全テストを集めたか。古い証跡を消してよいのは、このときだけにする。
 
-    テストのファイルやフォルダを引数で指定したとき（ArgsSource.ARGS）や、
-    -k・-m・--lf などで外したテストがあるときは、ほかのテストの証跡が消えないよう、絞り込みとみなす。
+    見分けられないときは、ほかのテストの証跡が消えないよう、絞り込みとみなす。
     """
-    return config.args_source != pytest.Config.ArgsSource.ARGS and deselected_count == 0
+    # -k・-m・--deselect・--sw などで外したテストがある。
+    if deselected_count > 0:
+        return False
+    # --lf は、前回失敗しなかったファイルを、外したテストに数えずに集めない。
+    # --ignore・--ignore-glob で外したファイルも、外したテストに数えない。
+    for option in ("lf", "ignore", "ignore_glob"):
+        if config.getoption(option, None):
+            return False
+    if config.args_source == pytest.Config.ArgsSource.TESTPATHS:
+        return True
+    if config.args_source == pytest.Config.ArgsSource.INVOCATION_DIR:
+        # 引数なしでも、ルート以外のフォルダから実行すると、testpaths は使われず、
+        # そのフォルダの下だけを集める。
+        return config.invocation_params.dir == config.rootpath
+    # テストのファイルやフォルダを引数で指定した（ArgsSource.ARGS）。
+    return False
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: pytest.Config) -> None:
@@ -275,9 +289,7 @@ class AviUtl2:
         ケースは並べた順に 1 フレームずつずらして置く（cases_project を参照）。
         同じ起動の中で描くので、Lua の状態（package.loaded など）はケースをまたいで残る。
         """
-        for case_id in cases:
-            if not case_id or case_id != _safe_name(case_id):
-                raise ValueError(f"ケース id は、空でなく、ファイル名に使える文字にしてください: {case_id!r}")
+        _check_case_ids(list(cases))
         frames = {case_id: frame for frame, case_id in enumerate(cases)}
         result = self.render(
             cases_project(cases, width, height),
@@ -406,6 +418,38 @@ def app_folder_name(config: pytest.Config) -> str:
 def _safe_name(text: str) -> str:
     """ファイル名に使えない文字を _ に置き換える。"""
     return re.sub(r'[<>:"/\\|?*\[\]]+', "_", text)
+
+
+# Windows で、拡張子を付けてもファイル名に使えない名前。
+_RESERVED_FILE_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{number}" for number in range(1, 10)),
+    *(f"LPT{number}" for number in range(1, 10)),
+}
+
+
+def _check_case_ids(case_ids: Sequence[str]) -> None:
+    """ケース id が、そのまま基準画像のファイル名（<ケース id>.png）に使えるかを確かめる。"""
+    seen: dict[str, str] = {}
+    for case_id in case_ids:
+        if not case_id or case_id != _safe_name(case_id) or any(ord(char) < 32 for char in case_id):
+            raise ValueError(f"ケース id は、空でなく、ファイル名に使える文字にしてください: {case_id!r}")
+        if case_id != case_id.rstrip(" ."):
+            # Windows は、ファイル名の末尾の空白とピリオドを取り除いてしまう。
+            raise ValueError(f"ケース id の末尾に空白やピリオドは使えません: {case_id!r}")
+        if case_id.split(".")[0].upper() in _RESERVED_FILE_NAMES:
+            raise ValueError(f"ケース id に Windows の予約名は使えません: {case_id!r}")
+        # Windows はファイル名の大文字と小文字を区別しないので、同じ基準画像になってしまう。
+        key = case_id.casefold()
+        if key in seen:
+            raise ValueError(
+                f"ケース id {seen[key]!r} と {case_id!r} は、大文字と小文字の違いだけです。"
+                "基準画像が同じファイルになるので、名前を変えてください"
+            )
+        seen[key] = case_id
 
 
 @pytest.fixture
