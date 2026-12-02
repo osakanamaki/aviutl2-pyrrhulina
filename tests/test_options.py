@@ -42,3 +42,11 @@ def test_rootdir_in_app_dir_is_reported_with_how_to_pass_the_option(tmp_path: Pa
 
 def test_usual_rootdir_passes(tmp_path: Path) -> None:
     _check(tmp_path / "project", tmp_path / "AviUtl2")
+
+
+def test_rootdir_inside_portable_app_dir_passes(tmp_path: Path) -> None:
+    # ポータブル版の AviUtl2 の Script フォルダの中で開発しているときは、
+    # 正しく渡していても rootdir が AviUtl2 のフォルダの下になる。
+    app_dir = tmp_path / "AviUtl2"
+
+    _check(app_dir / "data" / "Script" / "myscript", app_dir)

@@ -108,9 +108,11 @@ def _check_rootdir_is_not_app_dir(config: pytest.Config) -> None:
     設定ファイル（pyproject.toml など）が無いときは rootdir がそのフォルダになる。
     すると作業フォルダを AviUtl2 のフォルダ（Program Files など）に作ろうとして失敗し、
     pytest のキャッシュを書くところで止まってしまうことがある。
+    値を分けて渡したときは、rootdir が AviUtl2 のフォルダそのものになるので、一致するかだけを見る。
+    その下（ポータブル版の data/Script の中で開発しているときなど）は正しい使い方なので止めない。
     """
     app_dir = Path(config.getoption("--aviutl2-app")).resolve()
-    if not config.rootpath.resolve().is_relative_to(app_dir):
+    if config.rootpath.resolve() != app_dir:
         return
     raise pytest.UsageError(
         f"pytest の rootdir が AviUtl2 のフォルダになっています: {config.rootpath}\n"
