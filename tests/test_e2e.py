@@ -356,3 +356,11 @@ def test_script_that_cannot_load_stops_before_rendering(
     result.assert_outcomes(errors=2)
     result.stdout.fnmatch_lines(["*ScriptLoadError: AviUtl2 が読み込めないスクリプトがあります:*"])
     result.stdout.fnmatch_lines(["*mine/broken.obj2:3: unexpected symbol near 'if'*"])
+
+    # 誤検出したときなどのために、オプションで検査を外せる。外すとテストの本体まで進む。
+    skipped = pytester.runpytest_subprocess(
+        f"--aviutl2-app={app_dir}", "--aviutl2-skip-script-check", timeout=120
+    )
+
+    skipped.assert_outcomes(failed=2)
+    assert "ScriptLoadError" not in skipped.stdout.str()

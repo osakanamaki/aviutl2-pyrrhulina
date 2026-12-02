@@ -16,6 +16,7 @@
 |---|---|
 | `--aviutl2-app=<フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2`。値は `=` でつなげて渡します（[理由](#rootdir-が-aviutl2-のフォルダになっています)） |
 | `--aviutl2-update-baselines` | 比較せずに、今回の描画結果で基準画像を書き換える |
+| `--aviutl2-skip-script-check` | 置いたスクリプトを、起動する前にAviUtl2のLuaで読み込んで確かめるのを省く（[説明](testing.md#読み込めないスクリプト起動する前に確かめる)） |
 | `-n <数>` | pytest-xdist を入れると、並列に実行できる（[説明](testing.md#並列に実行する-n)） |
 
 | マーカー | 説明 |

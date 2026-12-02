@@ -93,6 +93,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="比較せずに、今回の描画結果で基準画像を書き換える",
     )
+    group.addoption(
+        "--aviutl2-skip-script-check",
+        action="store_true",
+        help="置いたスクリプトを、起動する前に AviUtl2 の Lua で読み込んで確かめるのを省く",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -451,7 +456,9 @@ def aviutl2_environment(
     pytestconfig.stash[_CATALOG_FILES_KEY] = [
         installed_file.to_catalog() for installed_file in environment.installed_files
     ]
-    _check_scripts_load(environment)
+    # 差し込み方が AviUtl2 と違って誤検出したときなどのために、オプションで外せるようにする。
+    if not pytestconfig.getoption("--aviutl2-skip-script-check"):
+        _check_scripts_load(environment)
     return environment
 
 
