@@ -15,6 +15,7 @@ from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -22,9 +23,9 @@ from PIL import Image
 from aviutl2_pyrrhulina.compare import ImageComparison, ImageMismatch, compare_images
 from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_environment
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_frames_animation, write_report
-from aviutl2_pyrrhulina.package import InstalledFile, Package
-from aviutl2_pyrrhulina.project import Project, TimelineObject, add_preview_capture
-from aviutl2_pyrrhulina.runner import RenderResult, check_path_lengths, render, work_paths
+from aviutl2_pyrrhulina.package import Package
+from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, add_preview_capture, cases_project
+from aviutl2_pyrrhulina.runner import CaseResult, RenderResult, check_path_lengths, render, work_paths
 
 _WORK_DIR_NAME = ".aviutl2-pyrrhulina"
 _REPORT_NAME = "index.html"
@@ -32,7 +33,46 @@ _REPORT_NAME = "index.html"
 # テストごとの証跡を、pytest のテスト項目に持たせておく。一覧を作るときに集める。
 _RECORD_KEY = pytest.StashKey[EvidenceRecord]()
 _REPORT_PATH_KEY = pytest.StashKey[Path]()
-_INSTALLED_FILES_KEY = pytest.StashKey[tuple[InstalledFile, ...]]()
+# 配布物から置いたファイル（カタログの version.file と同じ形）。
+_CATALOG_FILES_KEY = pytest.StashKey[list[dict[str, str]]]()
+# 絞り込み（-k・-m・--lf など）で外したテストの数。
+_DESELECTED_COUNT_KEY = pytest.StashKey[int]()
+# 並列実行のとき、コントローラーがワーカーから受け取ったもの。
+_WORKER_OUTPUTS_KEY = pytest.StashKey[list["WorkerOutput"]]()
+
+# 並列実行（pytest-xdist）で、ワーカーがコントローラーへ渡す workeroutput のキー。
+_WORKER_OUTPUT_NAME = "aviutl2_pyrrhulina"
+
+
+@dataclass(frozen=True)
+class WorkerOutput:
+    """1 つのプロセス（並列でなければ自分自身、並列なら各ワーカー）が実行した結果。
+
+    並列実行では、コントローラーがこれを全ワーカーから集めて、証跡の一覧を 1 回だけ作る。
+    """
+
+    records: list[EvidenceRecord]
+    # 集めたテストの証跡フォルダの名前（実行しなかったものも含む）。古い証跡を見分けるために使う。
+    collected_names: list[str]
+    deselected_count: int
+    catalog_files: list[dict[str, str]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "records": [record.to_dict() for record in self.records],
+            "collected_names": self.collected_names,
+            "deselected_count": self.deselected_count,
+            "catalog_files": self.catalog_files,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "WorkerOutput":
+        return cls(
+            [EvidenceRecord.from_dict(record) for record in data["records"]],
+            list(data["collected_names"]),
+            data["deselected_count"],
+            list(data["catalog_files"]),
+        )
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -59,6 +99,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.aviutl2)
 
 
+def pytest_deselected(items: Sequence[pytest.Item]) -> None:
+    if not items:
+        return
+    config = items[0].config
+    config.stash[_DESELECTED_COUNT_KEY] = config.stash.get(_DESELECTED_COUNT_KEY, 0) + len(items)
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
@@ -75,23 +122,79 @@ def pytest_runtest_makereport(
     return report
 
 
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    """pytest-xdist のワーカーが終わったとき、コントローラーで呼ばれる。ワーカーの結果を受け取る。"""
+    data = getattr(node, "workeroutput", {}).get(_WORKER_OUTPUT_NAME)
+    if data is None:
+        # ワーカーが異常終了したときなど。
+        return
+    outputs = node.config.stash.setdefault(_WORKER_OUTPUTS_KEY, [])
+    outputs.append(WorkerOutput.from_dict(data))
+
+
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    records = [item.stash[_RECORD_KEY] for item in session.items if _RECORD_KEY in item.stash]
+    config = session.config
+    own_output = WorkerOutput(
+        records=[item.stash[_RECORD_KEY] for item in session.items if _RECORD_KEY in item.stash],
+        collected_names=[_safe_name(item.nodeid) for item in session.items],
+        deselected_count=config.stash.get(_DESELECTED_COUNT_KEY, 0),
+        catalog_files=config.stash.get(_CATALOG_FILES_KEY, []),
+    )
+    workeroutput = getattr(config, "workeroutput", None)
+    if workeroutput is not None:
+        # 並列実行のワーカー。一覧はコントローラーが全ワーカーの分をまとめて作る。
+        workeroutput[_WORKER_OUTPUT_NAME] = own_output.to_dict()
+        return
+
+    outputs = [own_output, *config.stash.get(_WORKER_OUTPUTS_KEY, [])]
+    records = [record for output in outputs for record in output.records]
+    config.stash[_CATALOG_FILES_KEY] = next(
+        (output.catalog_files for output in outputs if output.catalog_files), []
+    )
     if not records:
         return
-    report_path = session.config.rootpath / _WORK_DIR_NAME / "evidence" / _REPORT_NAME
-    write_report(report_path, records)
-    session.config.stash[_REPORT_PATH_KEY] = report_path
+    evidence_dir = config.rootpath / _WORK_DIR_NAME / "evidence"
+    collected_names = {name for output in outputs for name in output.collected_names}
+    stale_dirs = _stale_evidence_dirs(evidence_dir, collected_names)
+    deselected_count = sum(output.deselected_count for output in outputs)
+    if stale_dirs and _ran_all_tests(config, deselected_count):
+        for stale_dir in stale_dirs:
+            shutil.rmtree(stale_dir, ignore_errors=True)
+        stale_dirs = []
+    report_path = evidence_dir / _REPORT_NAME
+    write_report(report_path, records, stale_dirs)
+    config.stash[_REPORT_PATH_KEY] = report_path
+
+
+def _stale_evidence_dirs(evidence_dir: Path, collected_names: set[str]) -> list[Path]:
+    """証跡のフォルダのうち、今回集めたどのテストのものでもないもの。
+
+    テストの名前を変えたり、parametrize のケースを減らしたりすると、前の名前のフォルダが残る。
+    """
+    if not evidence_dir.is_dir():
+        return []
+    return [path for path in evidence_dir.iterdir() if path.is_dir() and path.name not in collected_names]
+
+
+def _ran_all_tests(config: pytest.Config, deselected_count: int) -> bool:
+    """絞り込まずに全テストを集めたか。古い証跡を消してよいのは、このときだけにする。
+
+    テストのファイルやフォルダを引数で指定したとき（ArgsSource.ARGS）や、
+    -k・-m・--lf などで外したテストがあるときは、ほかのテストの証跡が消えないよう、絞り込みとみなす。
+    """
+    return config.args_source != pytest.Config.ArgsSource.ARGS and deselected_count == 0
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter, config: pytest.Config) -> None:
+    if hasattr(config, "workerinput"):
+        return
     report_path = config.stash.get(_REPORT_PATH_KEY, None)
     if report_path is not None:
         terminalreporter.write_line(f"AviUtl2 の描画結果の一覧: {report_path}")
-    installed_files = config.stash.get(_INSTALLED_FILES_KEY, ())
-    if installed_files:
+    catalog_files = config.stash.get(_CATALOG_FILES_KEY, [])
+    if catalog_files:
         # カタログの登録フォームに書き写せるよう、カタログのデータと同じ形で出す。
-        catalog_files = [installed_file.to_catalog() for installed_file in installed_files]
         terminalreporter.write_line("配布物から置いたファイル（カタログの version.file と同じ形）:")
         terminalreporter.write_line(json.dumps(catalog_files, ensure_ascii=False, indent=2))
 
@@ -135,6 +238,8 @@ class AviUtl2:
         # 1 つのテストで複数回描画したときは、最後の描画結果だけを一覧に載せる。
         self.record.frames = {}
         self.record.animation_path = None
+        self.record.render_ms = {}
+        self.record.frame_labels = {}
         result = render(
             self.environment,
             project_path,
@@ -146,12 +251,44 @@ class AviUtl2:
             preview,
         )
         self.record.frames = dict(result.image_paths)
+        self.record.render_ms = dict(result.render_ms)
         if len(result.images) >= 2:
             # 動きのある絵柄は、静止画を並べるより動かしたほうが確かめやすい。
             self.record.animation_path = write_frames_animation(
                 result.images, Fraction(project.rate, project.scale), self.evidence_dir / "frames.webp"
             )
         return result
+
+    def render_cases(
+        self,
+        cases: Mapping[str, Sequence[Effect]],
+        *,
+        width: int = 640,
+        height: int = 480,
+        timeout: float = 60,
+        allow_log_errors: bool = False,
+        ignore_log_errors: Sequence[str] = (),
+    ) -> CaseResult:
+        """1 フレームで確かめられるケースを、AviUtl2 を 1 回だけ起動してまとめて描く。
+
+        cases はケース id と、1 つのオブジェクトに付ける効果の並び。
+        ケースは並べた順に 1 フレームずつずらして置く（cases_project を参照）。
+        同じ起動の中で描くので、Lua の状態（package.loaded など）はケースをまたいで残る。
+        """
+        for case_id in cases:
+            if not case_id or case_id != _safe_name(case_id):
+                raise ValueError(f"ケース id は、空でなく、ファイル名に使える文字にしてください: {case_id!r}")
+        frames = {case_id: frame for frame, case_id in enumerate(cases)}
+        result = self.render(
+            cases_project(cases, width, height),
+            list(frames.values()),
+            timeout=timeout,
+            allow_log_errors=allow_log_errors,
+            ignore_log_errors=ignore_log_errors,
+        )
+        self.record.frame_labels = {frame: case_id for case_id, frame in frames.items()}
+        images = {case_id: result.images[frame] for case_id, frame in frames.items()}
+        return CaseResult(images, frames, result)
 
     def assert_matches(
         self, actual: Image.Image, baseline_path: Path, *, tolerance: int = 0
@@ -166,11 +303,13 @@ class AviUtl2:
         return comparison
 
     def assert_snapshot(
-        self, result: RenderResult, *, name: str = "", tolerance: int = 0
+        self, result: RenderResult | CaseResult, *, name: str = "", tolerance: int = 0
     ) -> list[ImageComparison]:
         """描画した全フレームを、テスト名から決まる基準画像と比べる。
 
         基準画像は <snapshot_dir>/frame_00005.png（name を付けたときは <snapshot_dir>/<name>/ の下）。
+        render_cases の結果を渡したときは <snapshot_dir>/<ケース id>.png にする。
+        ケースを足したり並べ替えたりしても、基準画像がずれないようにするため。
         1 つのテストで複数回描画したときは、name を付けて区別する。
         一致しないフレームがあっても途中で止めず、全フレームを比べてからまとめて報告する。
         """
@@ -185,11 +324,16 @@ class AviUtl2:
 
         baseline_dir = self.snapshot_dir / name if name else self.snapshot_dir
         evidence_dir = self.evidence_dir / "snapshot" / name if name else self.evidence_dir / "snapshot"
+        # 基準画像のファイル名と、比べる画像。
+        if isinstance(result, CaseResult):
+            targets = {f"{case_id}.png": image for case_id, image in result.images.items()}
+        else:
+            targets = {f"frame_{frame:05d}.png": image for frame, image in sorted(result.images.items())}
         comparisons = []
-        for frame, image in sorted(result.images.items()):
+        for baseline_name, image in targets.items():
             comparison = compare_images(
                 image,
-                baseline_dir / f"frame_{frame:05d}.png",
+                baseline_dir / baseline_name,
                 evidence_dir,
                 tolerance=tolerance,
                 update=self.update_baselines,
@@ -230,40 +374,33 @@ def aviutl2_environment(
     aviutl2_plugins: Sequence[Path],
     aviutl2_package: Package | None,
 ) -> Environment:
-    _fail_if_parallel(pytestconfig)
     app_dir = Path(pytestconfig.getoption("--aviutl2-app"))
     if not (app_dir / "aviutl2.exe").exists():
         pytest.skip(f"AviUtl2 が見つかりません: {app_dir}")
     environment = create_environment(
-        pytestconfig.rootpath / _WORK_DIR_NAME / "app",
+        pytestconfig.rootpath / _WORK_DIR_NAME / app_folder_name(pytestconfig),
         app_dir,
         aviutl2_scripts,
         plugins=aviutl2_plugins,
         package=aviutl2_package,
     )
-    pytestconfig.stash[_INSTALLED_FILES_KEY] = environment.installed_files
+    pytestconfig.stash[_CATALOG_FILES_KEY] = [
+        installed_file.to_catalog() for installed_file in environment.installed_files
+    ]
     return environment
 
 
-def _fail_if_parallel(config: pytest.Config) -> None:
-    """pytest-xdist で並列に実行しているときは、検証用の環境を作る前に失敗させる。
+def app_folder_name(config: pytest.Config) -> str:
+    """検証用の環境を作るフォルダの名前。
 
-    どのワーカーも同じ作業フォルダ（.aviutl2-pyrrhulina/app）を作り直すので、
-    並列に動かすと消し合いになり、原因の分からないエラーになる。
-    AviUtl2 を起動しないテストは並列でも動くので、止めるのはこの fixture を使うテストだけにする。
+    pytest-xdist で並列に実行するときは、ワーカーごとに分ける（例: app-gw0）。
+    同じフォルダを共有すると、ワーカー同士が環境を作り直して消し合うため。
     """
-    # xdist のワーカーでは、config に workerinput（ワーカー数などを持つ dict）が付く。
+    # xdist のワーカーでは、config に workerinput（ワーカー ID などを持つ dict）が付く。
     worker_input = getattr(config, "workerinput", None)
     if worker_input is None:
-        return
-    # ワーカーが 1 つ（-n 1）なら、同時に動くものは無いので止めない。
-    if worker_input.get("workercount", 2) <= 1:
-        return
-    pytest.fail(
-        "AviUtl2 を起動するテストは、並列（pytest-xdist）では実行できません。"
-        "-n を付けずに実行するか、-m aviutl2 / -m 'not aviutl2' で分けて実行してください",
-        pytrace=False,
-    )
+        return "app"
+    return f"app-{worker_input['workerid']}"
 
 
 def _safe_name(text: str) -> str:
@@ -282,7 +419,9 @@ def aviutl2_baselines(request: pytest.FixtureRequest) -> Path:
 
 @pytest.fixture
 def aviutl2(
-    request: pytest.FixtureRequest, aviutl2_environment: Environment, aviutl2_baselines: Path
+    request: pytest.FixtureRequest,
+    aviutl2_environment: Environment,
+    aviutl2_baselines: Path,
 ) -> AviUtl2:
     test_name = _safe_name(request.node.nodeid)
     evidence_dir = request.config.rootpath / _WORK_DIR_NAME / "evidence" / test_name

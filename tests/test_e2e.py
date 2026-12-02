@@ -264,3 +264,33 @@ def test_one_frame_object_can_be_rendered_as_preview(aviutl2: AviUtl2) -> None:
     result = aviutl2.render(Project(320, 240, [guide]), [0], selected=guide)
 
     assert result.images[0].getpixel((160, 120)) == (255, 0, 0, 255)
+
+
+def test_render_time_of_each_frame_is_read_from_log(aviutl2: AviUtl2) -> None:
+    result = aviutl2.render(_project("square"), [0, 9])
+
+    assert set(result.render_ms) == {0, 9}
+    assert all(ms > 0 for ms in result.render_ms.values())
+    assert aviutl2.record.render_ms == result.render_ms
+
+
+def test_render_time_is_read_for_preview(aviutl2: AviUtl2) -> None:
+    project = _project("square")
+
+    result = aviutl2.render(project, [0, 5], selected=project.objects[0])
+
+    assert set(result.render_ms) == {0, 5}
+
+
+def test_cases_are_rendered_by_one_launch_and_named_by_id(aviutl2: AviUtl2) -> None:
+    def square(size: int) -> list[Effect]:
+        return [Effect("square", {"サイズ": f"{size}.00"}), Effect("標準描画")]
+
+    result = aviutl2.render_cases({"small": square(20), "large": square(100)}, width=320, height=240)
+
+    assert result.frames == {"small": 0, "large": 1}
+    assert result.images["small"].getbbox() == (150, 110, 170, 130)
+    assert result.images["large"].getbbox() == (110, 70, 210, 170)
+    assert set(result.render_ms) == {"small", "large"}
+    assert aviutl2.record.frame_labels == {0: "small", 1: "large"}
+    aviutl2.assert_snapshot(result)

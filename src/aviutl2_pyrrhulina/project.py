@@ -112,3 +112,17 @@ def add_preview_capture(project: Project, selected: TimelineObject) -> tuple[Pro
     capture = TimelineObject(marker_layer + 1, 0, last_frame, [Effect(PREVIEW_CAPTURE_EFFECT)])
     captured_project = replace(project, objects=[*project.objects, marker, capture])
     return captured_project, PreviewTarget(selected.layer, selected.start, marker_layer)
+
+
+def cases_project(
+    cases: Mapping[str, Sequence[Effect]], width: int, height: int, *, rate: int = 30, scale: int = 1
+) -> Project:
+    """ケースごとにオブジェクトを 1 フレームずつずらして置いたプロジェクト。
+
+    i 番目のケースは、レイヤー 0 のフレーム i だけに置く。効果の並びはそのまま使う
+    （標準描画などが要るときは、ケースの効果に含める）。
+    """
+    if not cases:
+        raise ValueError("cases が空です")
+    objects = [TimelineObject(0, frame, frame, effects) for frame, effects in enumerate(cases.values())]
+    return Project(width, height, objects, rate=rate, scale=scale)

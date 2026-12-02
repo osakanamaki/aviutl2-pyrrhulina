@@ -133,10 +133,12 @@ def make_thumbnail(
     project は Project か、AviUtl2 で保存した .aup2 のパス。
     形式は output_path の拡張子（.webp / .gif）で決める。
     environment は create_environment で作った検証用の環境。
-    描画したフレームとプロジェクトは work_dir（既定は環境の隣の thumbnail フォルダ）に残る。
+    描画したフレームとプロジェクトは work_dir に残る。
+    既定は環境の隣の「<環境のフォルダ名>-thumbnail」フォルダ（例: app-thumbnail）。
     """
     _format_of(output_path)
-    work_dir = (work_dir or environment.root.parent / "thumbnail").resolve()
+    # 並列実行では環境ごとに root が違うので、root ごとに分ける（共有すると消し合う）。
+    work_dir = (work_dir or environment.root.parent / f"{environment.root.name}-thumbnail").resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
     if isinstance(project, Project):
         project_path = work_dir / "project.aup2"

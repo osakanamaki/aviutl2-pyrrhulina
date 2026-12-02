@@ -96,7 +96,8 @@ def create_environment(
 
     installed: list[InstalledFile] = []
     if package is not None:
-        tmp_dir = root.parent / "package-tmp"
+        # 並列実行では環境ごとに root が違うので、作業フォルダも root ごとに分ける（共有すると消し合う）。
+        tmp_dir = root.parent / f"{root.name}-package-tmp"
         _remove_tree(tmp_dir)
         installed = install_package(package, root, environment.data_dir, tmp_dir)
 

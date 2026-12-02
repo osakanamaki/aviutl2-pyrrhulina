@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,7 @@ def aviutl2_environment(tmp_path_factory):
 """
 
 _TESTS = """
+import json
 from pathlib import Path
 from PIL import Image
 
@@ -114,3 +116,35 @@ def test_plugin_writes_no_report_without_aviutl2_tests(pytester: pytest.Pytester
     pytester.runpytest().assert_outcomes(passed=1)
 
     assert not (pytester.path / ".aviutl2-pyrrhulina" / "evidence" / "index.html").exists()
+
+
+def test_record_survives_round_trip_through_json(tmp_path: Path) -> None:
+    baseline = _save(tmp_path / "baselines" / "square.png", (1, 2, 3, 255))
+    comparison = compare_images(Image.new("RGBA", (4, 4), (9, 2, 3, 255)), baseline, tmp_path / "x")
+    record = EvidenceRecord(
+        "test_x",
+        tmp_path / "x",
+        outcome="failed",
+        failure_text="boom",
+        frames={3: tmp_path / "x" / "frame_00003.png"},
+        animation_path=tmp_path / "x" / "frames.webp",
+        comparisons=[comparison],
+        render_ms={3: 3.262},
+        frame_labels={3: "negative"},
+    )
+
+    restored = EvidenceRecord.from_dict(json.loads(json.dumps(record.to_dict())))
+
+    assert restored == record
+
+
+def test_report_shows_case_id_and_render_time(tmp_path: Path) -> None:
+    evidence_dir = tmp_path / "evidence" / "test_x"
+    frame = _save(evidence_dir / "frame_00003.png", (1, 2, 3, 255))
+    record = EvidenceRecord(
+        "test_x", evidence_dir, frames={3: frame}, render_ms={3: 3.262}, frame_labels={3: "negative"}
+    )
+
+    text = write_report(tmp_path / "evidence" / "index.html", [record]).read_text(encoding="utf-8")
+
+    assert "フレーム 3（negative） 3.26 ms" in text

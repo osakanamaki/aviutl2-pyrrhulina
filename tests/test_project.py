@@ -1,6 +1,13 @@
 import pytest
 
-from aviutl2_pyrrhulina import Effect, PreviewTarget, Project, TimelineObject, add_preview_capture
+from aviutl2_pyrrhulina import (
+    Effect,
+    PreviewTarget,
+    Project,
+    TimelineObject,
+    add_preview_capture,
+    cases_project,
+)
 from aviutl2_pyrrhulina.project import PREVIEW_CAPTURE_EFFECT
 
 
@@ -85,3 +92,16 @@ def test_preview_capture_rejects_object_not_in_project() -> None:
 
     with pytest.raises(ValueError, match="project.objects"):
         add_preview_capture(Project(320, 240, [square]), other)
+
+
+def test_cases_are_placed_one_frame_apart_in_given_order() -> None:
+    project = cases_project({"b": [Effect("図形")], "a": [Effect("テキスト")]}, 320, 240)
+
+    assert [(o.layer, o.start, o.end) for o in project.objects] == [(0, 0, 0), (0, 1, 1)]
+    assert [o.effects[0].name for o in project.objects] == ["図形", "テキスト"]
+    assert (project.width, project.height) == (320, 240)
+
+
+def test_empty_cases_are_an_error() -> None:
+    with pytest.raises(ValueError, match="空"):
+        cases_project({}, 320, 240)

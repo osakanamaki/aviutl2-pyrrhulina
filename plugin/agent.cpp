@@ -16,8 +16,9 @@
 //   error   <理由>
 // 画像ファイル: int32 の 幅・高さ・pitch に続けて、pitch×高さ バイトの RGBA。
 //
-// プロジェクトは起動引数で開く。EDIT_HANDLE::open_project_file() は 2.1.17 で
-// 呼ぶと AviUtl2 が落ちた（EndDraw の例外。原因は未特定）ので使っていない。
+// プロジェクトは起動引数で開き、1 回の起動で 1 つだけ描く。EDIT_HANDLE::open_project_file() で
+// 起動したまま開き直す形は採らない（#31）。2.1.17 では落ち、2.1.20 では落ちなかったが、
+// Lua の状態がプロジェクトをまたいで残り、書き換えたスクリプトも読み直されないため。
 //
 // プレビュー:
 //   render（rendering_scene_video）は出力と同じ扱いで描画され、obj.getoption("gui") が常に false になる。

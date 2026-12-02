@@ -9,6 +9,7 @@ from aviutl2_pyrrhulina.runner import (
     MINIMUM_AVIUTL2_VERSION,
     AviUtl2Error,
     _result_errors,
+    parse_render_ms,
     render,
 )
 
@@ -82,3 +83,15 @@ def test_work_dir_just_within_limit_is_not_rejected_by_length(tmp_path: Path) ->
     # 長さの検査は通り、存在しない aviutl2.exe を起動しようとして失敗する。
     with pytest.raises(FileNotFoundError):
         render(environment, tmp_path / "project.aup2", [0], work_dir)
+
+
+_RENDER_LOG = """\
+[12/02 09:39:22] [VERBOSE] [Render::RenderVideoWorker] rendered video frame [0](0) 6.322 ms
+[12/02 09:39:22] [INFO] [pyrrhulina] preview	5	2	C:\f.rgba
+[12/02 09:39:22] [VERBOSE] [Render::RenderVideoWorker] rendered video frame [0](0) 5.695 ms
+[12/02 09:39:22] [VERBOSE] [Render::RenderVideoWorker] rendered video frame [12](0) 1.509 ms
+"""
+
+
+def test_render_time_is_read_for_each_frame_using_the_last_one() -> None:
+    assert parse_render_ms(_RENDER_LOG) == {0: 5.695, 12: 1.509}

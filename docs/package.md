@@ -67,7 +67,7 @@ def aviutl2_package():
 
 | マクロ | 検証用の環境での場所 |
 |---|---|
-| `{tmp}` | 一時フォルダ（`.aviutl2-pyrrhulina/package-tmp`） |
+| `{tmp}` | 一時フォルダ（`.aviutl2-pyrrhulina/app-package-tmp`） |
 | `{appDir}` | AviUtl2本体のフォルダ（`.aviutl2-pyrrhulina/app`） |
 | `{dataDir}` | `{appDir}/data` |
 | `{pluginsDir}` | `{dataDir}/Plugin` |
