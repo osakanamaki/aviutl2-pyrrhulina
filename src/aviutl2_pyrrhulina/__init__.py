@@ -26,7 +26,13 @@ from aviutl2_pyrrhulina.project import (
     cases_project,
 )
 from aviutl2_pyrrhulina.runner import AviUtl2Error, CaseResult, RenderResult, render
-from aviutl2_pyrrhulina.script import ScriptDefinition, SettingItem, read_scripts, unknown_param_errors
+from aviutl2_pyrrhulina.script import (
+    ScriptDefinition,
+    SettingItem,
+    read_scripts,
+    unchecked_param_reasons,
+    unknown_param_errors,
+)
 from aviutl2_pyrrhulina.thumbnail import ThumbnailSizeWarning, make_thumbnail
 
 __all__ = [
@@ -63,6 +69,7 @@ __all__ = [
     "make_thumbnail",
     "read_scripts",
     "render",
+    "unchecked_param_reasons",
     "unknown_param_errors",
     "write_report",
 ]

@@ -6,6 +6,7 @@ from aviutl2_pyrrhulina.script import (
     parse_script,
     read_script_file,
     read_scripts,
+    unchecked_param_reasons,
     unknown_param_errors,
 )
 
@@ -172,3 +173,41 @@ def test_effects_that_cannot_be_checked_are_skipped() -> None:
     )
 
     assert unknown_param_errors(project, scripts) == []
+
+
+def test_skipped_check_is_explained_with_the_line() -> None:
+    scripts = [_parse("--track@size:サイズ,0,100,50\n--TODO: あとで直す\n", "todo")]
+    project = _project(Effect("todo", {"サイズ ": "1"}))
+
+    # 項目名の誤り（末尾の空白）は確かめないが、そのことと理由の行を知らせる。
+    assert unknown_param_errors(project, scripts) == []
+    assert unchecked_param_reasons(project, scripts) == [
+        "効果 todo の項目名は確かめませんでした。"
+        "読み方の分からない設定行があります: --TODO: あとで直す（todo.obj2）"
+    ]
+
+
+def test_comment_with_space_after_dashes_does_not_skip_check() -> None:
+    scripts = [_parse("--track@size:サイズ,0,100,50\n-- TODO: あとで直す\n", "todo")]
+    project = _project(Effect("todo", {"サイズ ": "1"}))
+
+    assert unchecked_param_reasons(project, scripts) == []
+    assert len(unknown_param_errors(project, scripts)) == 1
+
+
+def test_skipped_check_of_twin_scripts_is_explained_once() -> None:
+    scripts = [_parse("--track@a:A,0,1,0\n", "twin"), _parse("--track@b:B,0,1,0\n", "twin")]
+    project = Project(
+        320, 240, [TimelineObject(layer, 0, 0, [Effect("twin", {"C": "1"})]) for layer in (0, 1)]
+    )
+
+    assert unchecked_param_reasons(project, scripts) == [
+        "効果 twin の項目名は確かめませんでした。同じ名前のスクリプトが複数あります: twin.obj2、twin.obj2"
+    ]
+
+
+def test_effects_without_params_or_scripts_are_not_explained() -> None:
+    scripts = [_parse("--TODO:\n", "todo")]
+    project = _project(Effect("todo"), Effect("図形", {"サイズ": "1"}))
+
+    assert unchecked_param_reasons(project, scripts) == []

@@ -28,7 +28,7 @@ from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, c
 from aviutl2_pyrrhulina.package import Package
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, add_preview_capture, cases_project
 from aviutl2_pyrrhulina.runner import CaseResult, RenderResult, check_path_lengths, render, work_paths
-from aviutl2_pyrrhulina.script import unknown_param_errors
+from aviutl2_pyrrhulina.script import unchecked_param_reasons, unknown_param_errors
 
 _WORK_DIR_NAME = ".aviutl2-pyrrhulina"
 _REPORT_NAME = "index.html"
@@ -277,6 +277,9 @@ class AviUtl2:
         わざと知らない項目を渡すときは check_params=False にする。
         """
         if check_params:
+            # 確かめを省いた効果は、確かめが効いていないことに気づけるよう警告する。
+            for reason in unchecked_param_reasons(project, self.environment.scripts):
+                warnings.warn(reason, stacklevel=2)
             errors = unknown_param_errors(project, self.environment.scripts)
             if errors:
                 raise ValueError("\n".join(errors))

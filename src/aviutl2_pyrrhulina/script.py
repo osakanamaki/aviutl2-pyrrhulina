@@ -231,3 +231,34 @@ def unknown_param_errors(project: Project, scripts: Sequence[ScriptDefinition]) 
                     f"あるのは: {listed}"
                 )
     return errors
+
+
+def unchecked_param_reasons(project: Project, scripts: Sequence[ScriptDefinition]) -> list[str]:
+    """項目を渡したのに、unknown_param_errors が確かめを省いたスクリプトの効果と、その理由。
+
+    確かめが効いていないことに気づけるよう、警告に使う。
+    「--TODO:」のようなコメントも、読み方の分からない設定行として確かめを省く理由になる。
+    本体の効果（スクリプトの一覧に無いもの）は、もともと確かめないので含めない。
+    """
+    by_name: dict[str, list[ScriptDefinition]] = {}
+    for definition in scripts:
+        by_name.setdefault(definition.name, []).append(definition)
+
+    reasons: list[str] = []
+    for timeline_object in project.objects:
+        for effect in timeline_object.effects:
+            definitions = by_name.get(effect.name, [])
+            if not effect.params or not definitions:
+                continue
+            if len(definitions) > 1:
+                paths = "、".join(str(definition.path) for definition in definitions)
+                reason = f"同じ名前のスクリプトが複数あります: {paths}"
+            elif definitions[0].unsupported_lines:
+                lines = "、".join(definitions[0].unsupported_lines)
+                reason = f"読み方の分からない設定行があります: {lines}（{definitions[0].path}）"
+            else:
+                continue
+            message = f"効果 {effect.name} の項目名は確かめませんでした。{reason}"
+            if message not in reasons:
+                reasons.append(message)
+    return reasons
