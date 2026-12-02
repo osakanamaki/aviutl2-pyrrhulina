@@ -131,6 +131,7 @@ def test_record_survives_round_trip_through_json(tmp_path: Path) -> None:
         comparisons=[comparison],
         render_ms={3: 3.262},
         frame_labels={3: "negative"},
+        app_version="2.1.20 (2012000)",
     )
 
     restored = EvidenceRecord.from_dict(json.loads(json.dumps(record.to_dict())))
@@ -148,3 +149,25 @@ def test_report_shows_case_id_and_render_time(tmp_path: Path) -> None:
     text = write_report(tmp_path / "evidence" / "index.html", [record]).read_text(encoding="utf-8")
 
     assert "フレーム 3（negative） 3.26 ms" in text
+
+
+def test_report_shows_aviutl2_version_and_version_change(tmp_path: Path) -> None:
+    baseline = tmp_path / "baselines" / "square.png"
+    compare_images(
+        Image.new("RGBA", (4, 4), (1, 2, 3, 255)),
+        baseline,
+        tmp_path / "x",
+        update=True,
+        app_version="2.1.17 (2011700)",
+    )
+    comparison = compare_images(
+        Image.new("RGBA", (4, 4), (9, 2, 3, 255)), baseline, tmp_path / "x", app_version="2.1.20 (2012000)"
+    )
+    record = EvidenceRecord(
+        "test_x", tmp_path / "x", outcome="failed", comparisons=[comparison], app_version="2.1.20 (2012000)"
+    )
+
+    text = write_report(tmp_path / "index.html", [record]).read_text(encoding="utf-8")
+
+    assert "AviUtl2 2.1.20 (2012000)" in text
+    assert "基準画像は AviUtl2 2.1.17 (2011700) で作成、今は 2.1.20 (2012000) です" in text

@@ -91,6 +91,7 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 | `log` | 今回の起動でAviUtl2が出したログ全体 |
 | `log_lines(containing)` | `containing` を含むログの行 |
 | `log_errors` | エラーを示すログの行（`[ERROR]` と、Luaの実行時エラー `script exception`） |
+| `app_version` | 描画したAviUtl2の版（例: `"2.1.20 (2012000)"`）。ログの最初の行から読む。読めなければ `None` |
 | `render_ms` | フレーム番号 → 描画時間（ミリ秒）。AviUtl2のログから読む。同じフレームを何度か描いたとき（プレビュー）は最後の値 |
 
 `CaseResult`（`render_cases` の結果）:
@@ -132,7 +133,7 @@ project.write(work_dir / "project.aup2")
 result = render(environment, work_dir / "project.aup2", [0, 9], work_dir)
 ```
 
-基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。
+基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。`app_version` に描画したAviUtl2の版（`result.app_version`）を渡すと、基準画像を書くときに記録し、一致しないときに版の違いを知らせます。
 
 ケースを並べたプロジェクトは `cases_project(cases, width, height)` で作れます。
 

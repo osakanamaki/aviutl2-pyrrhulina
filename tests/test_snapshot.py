@@ -25,9 +25,10 @@ from PIL import Image
 from aviutl2_pyrrhulina.pytest_plugin import _check_case_ids
 from aviutl2_pyrrhulina import RenderResult
 
-def result(*frames):
-    color = (255, 0, 0, 255)
-    return RenderResult({frame: Image.new("RGBA", (4, 4), color) for frame in frames}, "")
+def result(*frames, red=255, version=""):
+    color = (red, 0, 0, 255)
+    log = f"[INFO] [wWinMain] Application Start: AviUtl ExEdit2 {version}" if version else ""
+    return RenderResult({frame: Image.new("RGBA", (4, 4), color) for frame in frames}, log)
 """
 
 
@@ -57,6 +58,26 @@ def test_missing_baselines_fail_and_update_writes_them(pytester: pytest.Pytester
     assert _baseline(pytester, "test_draw", 5).exists()
 
     pytester.runpytest().assert_outcomes(passed=1)
+
+
+def test_baseline_records_version_and_mismatch_mentions_the_change(pytester: pytest.Pytester) -> None:
+    _setup(
+        pytester,
+        "def test_draw(aviutl2):\n    aviutl2.assert_snapshot(result(0, version='2.1.17 (2011700)'))\n",
+    )
+    pytester.runpytest("--aviutl2-update-baselines").assert_outcomes(passed=1)
+    with Image.open(_baseline(pytester, "test_draw", 0)) as written:
+        assert written.info["aviutl2-version"] == "2.1.17 (2011700)"
+
+    pytester.makepyfile(
+        test_sample=_HELPERS
+        + "def test_draw(aviutl2):\n"
+        + "    aviutl2.assert_snapshot(result(0, red=9, version='2.1.20 (2012000)'))\n"
+    )
+    result = pytester.runpytest()
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*基準画像は AviUtl2 2.1.17 (2011700) で作成、今は 2.1.20 (2012000) です*"])
 
 
 def test_all_mismatched_frames_are_reported(pytester: pytest.Pytester) -> None:

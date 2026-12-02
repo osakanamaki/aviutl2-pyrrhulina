@@ -61,6 +61,8 @@ class EvidenceRecord:
     render_ms: dict[int, float] = field(default_factory=dict)
     # render_cases で描いたときの、フレームごとのケース id。
     frame_labels: dict[int, str] = field(default_factory=dict)
+    # 最後に描画した AviUtl2 の版（例: "2.1.20 (2012000)"）。ログから読めなければ None。
+    app_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """並列実行のワーカーからコントローラーへ渡すための、JSON にできる形。
@@ -77,6 +79,7 @@ class EvidenceRecord:
             "comparisons": [comparison.to_dict() for comparison in self.comparisons],
             "render_ms": [[frame, ms] for frame, ms in self.render_ms.items()],
             "frame_labels": [[frame, label] for frame, label in self.frame_labels.items()],
+            "app_version": self.app_version,
         }
 
     @classmethod
@@ -92,6 +95,7 @@ class EvidenceRecord:
             comparisons=[ImageComparison.from_dict(comparison) for comparison in data["comparisons"]],
             render_ms={frame: ms for frame, ms in data["render_ms"]},
             frame_labels={frame: label for frame, label in data["frame_labels"]},
+            app_version=data["app_version"],
         )
 
     @property
@@ -186,6 +190,8 @@ def _record_html(record: EvidenceRecord, base_dir: Path) -> str:
         for file_path in (record.project_path, record.log_path)
         if file_path.exists()
     ]
+    if record.app_version is not None:
+        links.append(_text(f"AviUtl2 {record.app_version}"))
     if links:
         parts.append(f"<p>{' / '.join(links)}</p>")
     if record.failure_text:
@@ -241,6 +247,9 @@ def _comparison_html(comparison: ImageComparison, base_dir: Path) -> str:
     summary = f'<span class="{status_class}">{_text(comparison.status.value)}</span>'
     if comparison.max_difference is not None:
         summary += f"（最大差 {comparison.max_difference} / 許容 {comparison.tolerance}）"
+    version_note = ""
+    if not comparison.passed and comparison.version_changed:
+        version_note = f'<p class="status-ng">{_text(comparison.version_note())}</p>'
     figures = []
     if comparison.baseline_path.exists():
         figures.append(_figure(comparison.baseline_path, "基準画像", base_dir))
@@ -252,6 +261,7 @@ def _comparison_html(comparison: ImageComparison, base_dir: Path) -> str:
         [
             '<div class="comparison">',
             f"<p>{summary} {_text(str(comparison.baseline_path))}</p>",
+            version_note,
             f'<div class="row">{"".join(figures)}</div>',
             "</div>",
         ]

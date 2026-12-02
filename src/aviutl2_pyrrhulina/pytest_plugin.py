@@ -265,6 +265,7 @@ class AviUtl2:
         self.record.animation_path = None
         self.record.render_ms = {}
         self.record.frame_labels = {}
+        self.record.app_version = None
         result = render(
             self.environment,
             project_path,
@@ -277,6 +278,7 @@ class AviUtl2:
         )
         self.record.frames = dict(result.image_paths)
         self.record.render_ms = dict(result.render_ms)
+        self.record.app_version = result.app_version
         if len(result.images) >= 2:
             # 動きのある絵柄は、静止画を並べるより動かしたほうが確かめやすい。
             self.record.animation_path = write_frames_animation(
@@ -318,8 +320,17 @@ class AviUtl2:
     def assert_matches(
         self, actual: Image.Image, baseline_path: Path, *, tolerance: int = 0
     ) -> ImageComparison:
+        """actual を baseline_path の基準画像と比べる。
+
+        actual を描いた AviUtl2 の版は分からないので、このテストで最後に描画したときの版とみなす。
+        """
         comparison = compare_images(
-            actual, baseline_path, self.evidence_dir, tolerance=tolerance, update=self.update_baselines
+            actual,
+            baseline_path,
+            self.evidence_dir,
+            tolerance=tolerance,
+            update=self.update_baselines,
+            app_version=self.record.app_version,
         )
         # 一致しなくても一覧に載せられるよう、例外にする前に記録する。
         self.record.comparisons.append(comparison)
@@ -352,8 +363,10 @@ class AviUtl2:
         # 基準画像のファイル名と、比べる画像。
         if isinstance(result, CaseResult):
             targets = {f"{case_id}.png": image for case_id, image in result.images.items()}
+            app_version = result.render_result.app_version
         else:
             targets = {f"frame_{frame:05d}.png": image for frame, image in sorted(result.images.items())}
+            app_version = result.app_version
         comparisons = []
         for baseline_name, image in targets.items():
             comparison = compare_images(
@@ -362,6 +375,7 @@ class AviUtl2:
                 evidence_dir,
                 tolerance=tolerance,
                 update=self.update_baselines,
+                app_version=app_version,
             )
             # 一致しなくても一覧に載せられるよう、例外にする前に記録する。
             self.record.comparisons.append(comparison)

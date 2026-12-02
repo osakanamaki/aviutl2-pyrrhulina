@@ -9,6 +9,7 @@ from aviutl2_pyrrhulina.runner import (
     MINIMUM_AVIUTL2_VERSION,
     AviUtl2Error,
     _result_errors,
+    parse_app_version,
     parse_render_ms,
     render,
 )
@@ -95,3 +96,13 @@ _RENDER_LOG = """\
 
 def test_render_time_is_read_for_each_frame_using_the_last_one() -> None:
     assert parse_render_ms(_RENDER_LOG) == {0: 5.695, 12: 1.509}
+
+
+def test_aviutl2_version_is_read_from_log() -> None:
+    log = (
+        "[12/02 11:19:31] [INFO] [wWinMain] Application Start: AviUtl ExEdit2 2.1.20 (2012000)\r\n"
+        "[12/02 11:19:31] [INFO] [Plugin::aviutl2_pyrrhulina.aux2] [pyrrhulina] host version 2012000\r\n"
+    )
+
+    assert parse_app_version(log) == "2.1.20 (2012000)"
+    assert parse_app_version("") is None
