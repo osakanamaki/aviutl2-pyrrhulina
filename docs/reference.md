@@ -37,7 +37,7 @@
 
 ## `aviutl2` fixture のメソッド
 
-### `render(project, frames, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), selected=None)`
+### `render(project, frames, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), selected=None, check_params=True)`
 
 `project` をAviUtl2で開き、`frames` の各フレームを描画して `RenderResult` を返します。
 
@@ -49,8 +49,9 @@
 | `allow_log_errors` | `True` なら、ログにエラーがあっても例外にしない |
 | `ignore_log_errors` | 例外にしないエラー行に含まれる文字列の並び |
 | `selected` | 選択するオブジェクト（`TimelineObject`）。渡すとプレビューとして描画し、そのオブジェクトの `obj.getoption("gui")` が `true` になる（[説明](testing.md#選択中のオブジェクトとして描画するobjgetoptiongui)）。`project.objects` に無いと `ValueError` |
+| `check_params` | `True` なら、置いたスクリプトの効果に設定行に無い項目名を渡したとき、起動する前に `ValueError` にする（[説明](testing.md#項目名の打ち間違い)） |
 
-### `render_cases(cases, *, width=640, height=480, timeout=60, allow_log_errors=False, ignore_log_errors=())`
+### `render_cases(cases, *, width=640, height=480, timeout=60, allow_log_errors=False, ignore_log_errors=(), check_params=True)`
 
 1フレームで確かめられるケースを、AviUtl2を1回だけ起動してまとめて描き、`CaseResult` を返します（[説明](testing.md#ケースをまとめて描く)）。
 

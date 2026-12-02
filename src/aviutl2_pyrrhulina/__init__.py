@@ -25,6 +25,7 @@ from aviutl2_pyrrhulina.project import (
     cases_project,
 )
 from aviutl2_pyrrhulina.runner import AviUtl2Error, CaseResult, RenderResult, render
+from aviutl2_pyrrhulina.script import ScriptDefinition, SettingItem, read_scripts, unknown_param_errors
 from aviutl2_pyrrhulina.thumbnail import ThumbnailSizeWarning, make_thumbnail
 
 __all__ = [
@@ -43,6 +44,8 @@ __all__ = [
     "PreviewTarget",
     "Project",
     "RenderResult",
+    "ScriptDefinition",
+    "SettingItem",
     "ThumbnailSizeWarning",
     "TimelineObject",
     "add_preview_capture",
@@ -54,6 +57,8 @@ __all__ = [
     "install_package",
     "load_install_steps",
     "make_thumbnail",
+    "read_scripts",
     "render",
+    "unknown_param_errors",
     "write_report",
 ]

@@ -47,6 +47,21 @@ def test_script_error_is_reported(aviutl2: AviUtl2) -> None:
         aviutl2.render(_project("broken"), [0])
 
 
+def test_misspelled_param_is_reported_before_launch(aviutl2: AviUtl2) -> None:
+    with pytest.raises(ValueError, match="効果 square に項目「大きさ」はありません。あるのは: サイズ"):
+        aviutl2.render(_project("square", {"大きさ": "100.00"}), [0])
+
+    # 起動していないので、プロジェクトもログも残らない。
+    assert not (aviutl2.evidence_dir / "aviutl2.log").exists()
+
+
+def test_param_check_can_be_turned_off(aviutl2: AviUtl2) -> None:
+    # AviUtl2 は知らない項目を無視して、既定値（50）で描く。
+    result = aviutl2.render(_project("square", {"大きさ": "100.00"}), [0], check_params=False)
+
+    assert result.log_lines("[SCRIPT] [square] size=50")
+
+
 def test_frame_out_of_range_is_reported(aviutl2: AviUtl2) -> None:
     with pytest.raises(AviUtl2Error, match="rendering_scene_video failed"):
         aviutl2.render(_project("square"), [1000])

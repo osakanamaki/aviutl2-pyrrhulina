@@ -26,6 +26,7 @@ from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_frames_animation, 
 from aviutl2_pyrrhulina.package import Package
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, add_preview_capture, cases_project
 from aviutl2_pyrrhulina.runner import CaseResult, RenderResult, check_path_lengths, render, work_paths
+from aviutl2_pyrrhulina.script import unknown_param_errors
 
 _WORK_DIR_NAME = ".aviutl2-pyrrhulina"
 _REPORT_NAME = "index.html"
@@ -233,12 +234,20 @@ class AviUtl2:
         allow_log_errors: bool = False,
         ignore_log_errors: Sequence[str] = (),
         selected: TimelineObject | None = None,
+        check_params: bool = True,
     ) -> RenderResult:
         """project を開いて frames を描画する。
 
         selected を渡すと、そのオブジェクトをオブジェクト設定ウィンドウで選択し、プレビューとして描画する。
         selected のオブジェクトでは obj.getoption("gui") が true になる（渡さなければ false）。
+        置いたスクリプトの効果に、設定行に無い項目名を渡すと、起動する前に ValueError にする。
+        AviUtl2 は知らない項目を無視して既定値で描くので、打ち間違いに気づけないため。
+        わざと知らない項目を渡すときは check_params=False にする。
         """
+        if check_params:
+            errors = unknown_param_errors(project, self.environment.scripts)
+            if errors:
+                raise ValueError("\n".join(errors))
         project_path = self.evidence_dir / "project.aup2"
         # 証跡のフォルダはテスト名から作るので、長いテスト名だとパスが Windows の上限を超える。
         # フォルダを作る前に確かめ、超えるなら理由の分かるエラーにする。
@@ -282,6 +291,7 @@ class AviUtl2:
         timeout: float = 60,
         allow_log_errors: bool = False,
         ignore_log_errors: Sequence[str] = (),
+        check_params: bool = True,
     ) -> CaseResult:
         """1 フレームで確かめられるケースを、AviUtl2 を 1 回だけ起動してまとめて描く。
 
@@ -297,6 +307,7 @@ class AviUtl2:
             timeout=timeout,
             allow_log_errors=allow_log_errors,
             ignore_log_errors=ignore_log_errors,
+            check_params=check_params,
         )
         self.record.frame_labels = {frame: case_id for case_id, frame in frames.items()}
         images = {case_id: result.images[frame] for case_id, frame in frames.items()}
