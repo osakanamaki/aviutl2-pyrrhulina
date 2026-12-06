@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -55,20 +55,20 @@ wheels = [
 
 [[package]]
 name = "go-task-bin"
-version = "3.54.0"
+version = "3.55.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4e/71/b4c1c8d2db52eeabe43e2c742815596ad54d325952c4c65259e7c6cac80e/go_task_bin-3.54.0.tar.gz", hash = "sha256:43a696b0945fc3395d1aa81b29fcbd45b5c35976f8dce8681eeef05ea58b8f4d", size = 841157, upload-time = "2026-10-02T03:13:20.808Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/db/f8/94bf34f1f216b50be0dfccd20548c4be5c6de5645db282e89d848be51f33/go_task_bin-3.55.0.tar.gz", hash = "sha256:5e401aef463f0027818c386e8bff6fb69896c128fbc9fd487f714df9125eee01", size = 869677, upload-time = "2026-12-02T01:09:23.015Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fc/47/5ab70d3eb95013d16cc90f1c38d9a05fa03505d26001f3c6e0657495c785/go_task_bin-3.54.0-py3-none-android_33_arm64_v8a.whl", hash = "sha256:bf90483bc73c3c77f1ed1935f538fc0c85ea2372d32a97bd17929569c165a6f4", size = 15695682, upload-time = "2026-10-02T03:12:48.47Z" },
-    { url = "https://files.pythonhosted.org/packages/63/a2/a7398ecfcbcdffbb9d3f40c9a08f50d1f6c397ce7e68dea27493ab4565db/go_task_bin-3.54.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:f1edc4aa7fc61e25b17cb9cbb98687415432f722a278e214aff7c4d3019fd345", size = 15425435, upload-time = "2026-10-02T03:12:52.515Z" },
-    { url = "https://files.pythonhosted.org/packages/16/f2/a3bc7b95c5c127f259142e3a1f47b73b200315a9ba754f64e469efbfca84/go_task_bin-3.54.0-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:04ce899dd49628230ed810f12435105fcc77f6da03151e486d1648f8a380fa6c", size = 16736315, upload-time = "2026-10-02T03:12:55.803Z" },
-    { url = "https://files.pythonhosted.org/packages/7c/8c/ff249db358025c7acac43406b5859d64575232e0a3c92b1c157a2f4e0787/go_task_bin-3.54.0-py3-none-manylinux_2_28_aarch64.musllinux_1_2_aarch64.whl", hash = "sha256:015d8d8db424150cf70c071cb9e021a381f68fcdc925e334a9928778d0977ac6", size = 14625377, upload-time = "2026-10-02T03:12:59.106Z" },
-    { url = "https://files.pythonhosted.org/packages/15/00/7fd9eabea8aa0183fe157a580976629b50842006a39d3863e5c5be579fb8/go_task_bin-3.54.0-py3-none-manylinux_2_28_ppc64le.musllinux_1_2_ppc64le.whl", hash = "sha256:1e549d3c2e93cfc1224f9d9db13db28455a88a4a8b0c57459e3edbe498932ed5", size = 14675161, upload-time = "2026-10-02T03:13:02.202Z" },
-    { url = "https://files.pythonhosted.org/packages/6d/b9/237c9353c2c769f602da0a45b76a8e13bc8f93917a435368e91e5c79fb12/go_task_bin-3.54.0-py3-none-manylinux_2_28_riscv64.musllinux_1_2_riscv64.whl", hash = "sha256:70de4e8606255ca853649e99a9bcfa4f839ce58d2537a310d1de76ee59ba23a7", size = 15576771, upload-time = "2026-10-02T03:13:05.638Z" },
-    { url = "https://files.pythonhosted.org/packages/8d/5f/e177bf28b7e3a481ac7b00c533d5ace15f6daf9a16ab95854e6438cc698e/go_task_bin-3.54.0-py3-none-manylinux_2_28_s390x.musllinux_1_2_s390x.whl", hash = "sha256:707a1dce7de71cbbbf65920e1ede22fe56f84d3c6676ca62faaa011de6cf3b23", size = 16094565, upload-time = "2026-10-02T03:13:08.71Z" },
-    { url = "https://files.pythonhosted.org/packages/80/75/7a9768755c24abd77d60888650d2c780c931c551877278ae8c3145d02e92/go_task_bin-3.54.0-py3-none-manylinux_2_28_x86_64.musllinux_1_2_x86_64.whl", hash = "sha256:2a2ac75ab83a70921c5925f8741e47d599e70c8f1ee2639b247b10f36e73ffa6", size = 16326339, upload-time = "2026-10-02T03:13:11.992Z" },
-    { url = "https://files.pythonhosted.org/packages/b1/93/a35f76c9b638aec008932f064345389f8d8ee59a0fb016f7122126e8805f/go_task_bin-3.54.0-py3-none-win_amd64.whl", hash = "sha256:b54fef5e3d9f46df87036b7030395d58fb30b098dddd3b5d3a9565748546cad8", size = 16716442, upload-time = "2026-10-02T03:13:15.143Z" },
-    { url = "https://files.pythonhosted.org/packages/2e/4e/4e4f31d2542a13312d24202972578f8978c20f62ca3fd352fe6a0b8bef89/go_task_bin-3.54.0-py3-none-win_arm64.whl", hash = "sha256:aba9c13ec9dc6d313c3e5f057a3610a91942d576fe73f23025071124c3d9615e", size = 14800085, upload-time = "2026-10-02T03:13:18.319Z" },
+    { url = "https://files.pythonhosted.org/packages/38/ec/b1c08cffda86599523212e4e7a056899d37117ca753a4f432874021cee1c/go_task_bin-3.55.0-py3-none-android_33_arm64_v8a.whl", hash = "sha256:c8b815790b5d6dd3019b2b3c69ecd0af3ac6a91ec3a3d8fb5feca0d3c1678d9b", size = 17356537, upload-time = "2026-12-02T01:09:00.178Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/5f/9bbddc8633afea371e52c3d57fa74d001a28e1e26ba7c28860449108b750/go_task_bin-3.55.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:c223332213e9cca633557b6bea8488340cd19e92bab5e03d3c4517ba579cf13c", size = 17082556, upload-time = "2026-12-02T01:09:02.43Z" },
+    { url = "https://files.pythonhosted.org/packages/de/b6/bc1315c0eca3338aba8dc99942f399eb23dec99f9b15b481856d814ede3e/go_task_bin-3.55.0-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:398d163ab0bd2d92835baa39a13c393b9ae045f2a6d31413be085641a2c4b817", size = 18533535, upload-time = "2026-12-02T01:09:04.985Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/ba/21ab53b92289cbbd11e9b8163762110687c3940fbd6f55bd2d3ef2b4480b/go_task_bin-3.55.0-py3-none-manylinux_2_28_aarch64.musllinux_1_2_aarch64.whl", hash = "sha256:ed851a8e416604bfe337b40e436b7668b9c7f7e6c2c6b5f715b4e989ce3c6763", size = 16222862, upload-time = "2026-12-02T01:09:07.316Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/3d/5f0da39c8ef118b96b0807fa282abadfb2a1ad575d39160c50feefa30bd3/go_task_bin-3.55.0-py3-none-manylinux_2_28_ppc64le.musllinux_1_2_ppc64le.whl", hash = "sha256:904fab87f5c134030d554444c48e44967e280d20de1b43e53c9b23a5a342325b", size = 16281417, upload-time = "2026-12-02T01:09:09.473Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/6b/d7496e1068e2df4038266a6c3b1b4bd31e7862481a6eb4ad24b061c30a6f/go_task_bin-3.55.0-py3-none-manylinux_2_28_riscv64.musllinux_1_2_riscv64.whl", hash = "sha256:62f912a7cc1ca4fc96d4802e9bb9c253b8262f84c049ea601f65c31d2c79aea5", size = 17251071, upload-time = "2026-12-02T01:09:11.789Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/01/802266d7053a735a8dd8ab75be5329b0ddaefdd3c2c23409c2b338c27b39/go_task_bin-3.55.0-py3-none-manylinux_2_28_s390x.musllinux_1_2_s390x.whl", hash = "sha256:a53c6690307df4b5d277fc20427e11526c25808b548a83decbeb5058c6409606", size = 17801390, upload-time = "2026-12-02T01:09:14.321Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/5d/8afc2d7146af3d91bd35f2645e704a0d05f4dd8ee8eceea7ae6c253559a5/go_task_bin-3.55.0-py3-none-manylinux_2_28_x86_64.musllinux_1_2_x86_64.whl", hash = "sha256:dd87d546801db307817956eca05f5d93aec4c1cbf6225e32d61570a7e75cc4e8", size = 18099831, upload-time = "2026-12-02T01:09:16.705Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/56/6546026424b55ddfd33369a7b870cef641092de96eccbb86768fc65bf009/go_task_bin-3.55.0-py3-none-win_amd64.whl", hash = "sha256:9d17b28db5a3346aaab05a2cfa006fc9b2f657359c388ea08afcd5dbd5bd101f", size = 18517011, upload-time = "2026-12-02T01:09:18.881Z" },
+    { url = "https://files.pythonhosted.org/packages/2b/23/290a72757a2f020c1f33ddfce9044bd016aab23fc6e37b90cb9e89a3e78b/go_task_bin-3.55.0-py3-none-win_arm64.whl", hash = "sha256:6298c07c518199c01854ad2b0ad86e562c5fdd2384c3471f58990e084911c878", size = 16393737, upload-time = "2026-12-02T01:09:20.992Z" },
 ]
 
 [[package]]
