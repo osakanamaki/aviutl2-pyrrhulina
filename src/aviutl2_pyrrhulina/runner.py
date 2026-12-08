@@ -40,6 +40,9 @@ _APPLICATION_START = re.compile(r"Application Start: AviUtl ExEdit2 (.+?)\s*$", 
 # AviUtl2 も検証用プラグインも、これより長いパスのファイルを書けない。
 MAX_PATH_LENGTH = 259
 
+# ShowWindow の SW_HIDE。subprocess には定数が無いので、Win32 の値をそのまま書く。
+_SW_HIDE = 0
+
 
 class AviUtl2Error(Exception):
     pass
@@ -125,6 +128,7 @@ def render(
     allow_log_errors: bool = False,
     ignore_log_errors: Sequence[str] = (),
     preview: PreviewTarget | None = None,
+    show_window: bool = False,
 ) -> RenderResult:
     """project_path を開いて frames を描画する。画像とログは work_dir にも残す。
 
@@ -136,6 +140,10 @@ def render(
     preview を渡すと、出力ではなくプレビューとして描画する。そのとき選択したオブジェクトでは
     obj.getoption("gui") が true になる。project_path のプロジェクトは、
     add_preview_capture で受け取り用のオブジェクトを足したものにしておく。
+
+    AviUtl2 のウィンドウは、既定では表示しない（show_window=True で表示する）。
+    表示すると、描くたびにウィンドウが前面に出て、利用者の作業からフォーカスを奪うため。
+    隠しても、出力とプレビューの画像は変わらない（#43）。ダイアログは隠れずに表示される。
     """
     # AviUtl2 側は作業フォルダが違うので、渡すパスはすべて絶対パスにする。
     work_dir = work_dir.resolve()
@@ -166,6 +174,7 @@ def render(
         [str(environment.exe), str(project_path)],
         cwd=environment.root,
         env={**os.environ, JOB_ENV_VAR: str(job_path)},
+        startupinfo=None if show_window else hidden_window_startupinfo(),
     )
     try:
         process.wait(timeout)
@@ -221,6 +230,17 @@ def render(
     if unexpected and not allow_log_errors:
         raise AviUtl2Error("\n".join(["ログにエラーがあります:", *unexpected, f"ログ: {log_path}"]))
     return result
+
+
+def hidden_window_startupinfo() -> subprocess.STARTUPINFO:
+    """AviUtl2 のメインウィンドウを表示せずに起動するための STARTUPINFO。
+
+    AviUtl2 は最初の表示で、起動した側が指定した表示のしかた（wShowWindow）に従う。
+    """
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = _SW_HIDE
+    return startupinfo
 
 
 def parse_render_ms(log: str) -> dict[int, float]:

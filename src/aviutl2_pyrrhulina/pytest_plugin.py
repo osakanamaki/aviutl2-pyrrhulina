@@ -98,6 +98,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="置いたスクリプトを、起動する前に AviUtl2 の Lua で読み込んで確かめるのを省く",
     )
+    group.addoption(
+        "--aviutl2-show-window",
+        action="store_true",
+        help="AviUtl2 のウィンドウを表示して描く（既定は隠す）。描いている様子を見たいときに使う",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -254,6 +259,8 @@ class AviUtl2:
     record: EvidenceRecord
     # assert_snapshot の基準画像を置くフォルダ（このテスト専用）。
     snapshot_dir: Path
+    # AviUtl2 のウィンドウを表示して描くか（--aviutl2-show-window）。
+    show_window: bool = False
     # このテストで assert_snapshot に使った name。同じ基準画像を取り違えないようにするため。
     _snapshot_names: set[str] = field(default_factory=set)
 
@@ -300,6 +307,7 @@ class AviUtl2:
             timeout=timeout,
             allow_log_errors=allow_log_errors,
             ignore_log_errors=ignore_log_errors,
+            show_window=self.show_window,
         )
         self.record.frames = dict(result.image_paths)
         self.record.render_ms = dict(result.render_ms)
@@ -553,4 +561,5 @@ def aviutl2(
         request.config.getoption("--aviutl2-update-baselines"),
         record,
         snapshot_dir,
+        show_window=request.config.getoption("--aviutl2-show-window"),
     )
