@@ -88,6 +88,7 @@ def render_prepared(
     allow_log_errors: bool = False,
     ignore_log_errors: Sequence[str] = (),
     show_window: bool = False,
+    check_after_render: bool = True,
 ) -> RenderResult:
     """prepare_render で書き出したプロジェクトを開いて描画する。引数の意味は runner.render と同じ。
 
@@ -96,6 +97,9 @@ def render_prepared(
     prepare_render で check_params=True だったときは、プロジェクトの効果の設定項目を AviUtl2 から読み、
     AviUtl2 が認識していない項目名を渡していれば ValueError にする（本体の効果も確かめられる）。
     AviUtl2 が知らない効果の名前なら AviUtl2Error になる。
+
+    check_after_render=False にすると、描いた後の確かめをしない。呼び出し元が描画結果を残してから
+    check_rendered_params で確かめるときに使う（pytest の fixture は、確かめで止まっても画像を証跡に残す）。
     """
     result = render(
         environment,
@@ -109,7 +113,17 @@ def render_prepared(
         show_window,
         prepared.checked_effects,
     )
+    if check_after_render:
+        check_rendered_params(prepared, result)
+    return result
+
+
+def check_rendered_params(prepared: PreparedRender, result: RenderResult) -> None:
+    """描いた後に AviUtl2 から読んだ設定項目で、プロジェクトの項目名を確かめ直す。
+
+    AviUtl2 が認識していない項目名を渡していれば ValueError にする。
+    prepare_render で check_params=False だったときは、項目を読んでいないので何もしない。
+    """
     errors = unrecognized_param_errors(prepared.project, result.effect_items)
     if errors:
         raise ValueError("\n".join(errors))
-    return result
