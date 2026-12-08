@@ -1,8 +1,10 @@
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from aviutl2_pyrrhulina import runner
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.runner import (
     MAX_PATH_LENGTH,
@@ -84,6 +86,44 @@ def test_work_dir_just_within_limit_is_not_rejected_by_length(tmp_path: Path) ->
     # 長さの検査は通り、存在しない aviutl2.exe を起動しようとして失敗する。
     with pytest.raises(FileNotFoundError):
         render(environment, tmp_path / "project.aup2", [0], work_dir)
+
+
+class _LaunchRecorded(Exception):
+    """起動に渡された引数を記録したところで、render を止めるための例外。"""
+
+
+def _startupinfo_given_to_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, show_window: bool | None = None
+) -> object:
+    """render が AviUtl2 を起動するときに渡す startupinfo を、実際には起動せずに取り出す。"""
+    given = {}
+
+    def record_popen(*args: object, **kwargs: object) -> None:
+        given.update(kwargs)
+        raise _LaunchRecorded
+
+    monkeypatch.setattr(runner.subprocess, "Popen", record_popen)
+    environment = Environment(tmp_path / "app")
+    (tmp_path / "app" / "data" / "Log").mkdir(parents=True)
+    with pytest.raises(_LaunchRecorded):
+        if show_window is None:
+            # 既定の振る舞いを確かめるため、show_window を渡さない。
+            render(environment, tmp_path / "project.aup2", [0], tmp_path / "work")
+        else:
+            render(environment, tmp_path / "project.aup2", [0], tmp_path / "work", show_window=show_window)
+    return given["startupinfo"]
+
+
+def test_window_is_hidden_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    startupinfo = _startupinfo_given_to_launch(tmp_path, monkeypatch)
+
+    assert isinstance(startupinfo, subprocess.STARTUPINFO)
+    assert startupinfo.dwFlags & subprocess.STARTF_USESHOWWINDOW
+    assert startupinfo.wShowWindow == 0  # SW_HIDE
+
+
+def test_window_is_shown_when_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _startupinfo_given_to_launch(tmp_path, monkeypatch, show_window=True) is None
 
 
 _RENDER_LOG = """\

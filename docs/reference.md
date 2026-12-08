@@ -134,6 +134,8 @@ project.write(work_dir / "project.aup2")
 result = render(environment, work_dir / "project.aup2", [0, 9], work_dir)
 ```
 
+AviUtl2 のウィンドウは表示せずに起動します。描いている様子を見たいときは `render(..., show_window=True)` にします。隠しても、出力とプレビューの画像は変わりません。
+
 基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。`app_version` に描画したAviUtl2の版（`result.app_version`）を渡すと、基準画像を書くときに記録し、一致しないときに版の違いを知らせます。
 
 ケースを並べたプロジェクトは `cases_project(cases, width, height)` で作れます。
