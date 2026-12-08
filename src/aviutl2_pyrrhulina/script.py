@@ -258,7 +258,10 @@ def unchecked_param_reasons(project: Project, scripts: Sequence[ScriptDefinition
                 reason = f"読み方の分からない設定行があります: {lines}（{definitions[0].path}）"
             else:
                 continue
-            message = f"効果 {effect.name} の項目名は確かめませんでした。{reason}"
+            message = (
+                f"効果 {effect.name} の項目名は、起動する前には確かめませんでした"
+                f"（描いた後に、AviUtl2 が認識した項目で確かめます）。{reason}"
+            )
             if message not in reasons:
                 reasons.append(message)
     return reasons

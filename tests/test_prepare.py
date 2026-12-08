@@ -1,4 +1,5 @@
 import warnings
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ import pytest
 from aviutl2_pyrrhulina import (
     AviUtl2Error,
     Effect,
+    EffectItem,
     EvidenceRecord,
     PreparedRender,
     Project,
@@ -44,8 +46,16 @@ def test_project_is_written_into_work_dir(tmp_path: Path) -> None:
 
     prepared = prepare_render(_environment(tmp_path), project, [0, 9], work_dir)
 
-    assert prepared == PreparedRender(project, work_dir / "project.aup2", [0, 9], work_dir, None)
+    assert prepared == PreparedRender(
+        project, work_dir / "project.aup2", [0, 9], work_dir, None, ("my-effect", "標準描画")
+    )
     assert prepared.project_path.read_text(encoding="utf-8") == project.to_text()
+
+
+def test_effects_are_not_checked_after_rendering_when_check_params_is_off(tmp_path: Path) -> None:
+    prepared = prepare_render(_environment(tmp_path), _project(), [0], tmp_path / "work", check_params=False)
+
+    assert prepared.checked_effects == ()
 
 
 def test_unknown_param_is_an_error_before_writing(tmp_path: Path) -> None:
@@ -119,8 +129,53 @@ def test_render_prepared_passes_everything_to_runner(tmp_path: Path, monkeypatch
 
     assert result is expected
     assert calls == [
-        (environment, prepared.project_path, [3], prepared.work_dir, 5, True, ["x"], prepared.preview, True)
+        (
+            environment,
+            prepared.project_path,
+            [3],
+            prepared.work_dir,
+            5,
+            True,
+            ["x"],
+            prepared.preview,
+            True,
+            prepared.checked_effects,
+        )
     ]
+
+
+def _render_returning_items(items: Mapping[str, Sequence[EffectItem]]) -> object:
+    """AviUtl2 が items の設定項目を認識した、とする runner.render の代わり。"""
+
+    def fake_render(*args: object) -> RenderResult:
+        return RenderResult({}, "", effect_items={name: tuple(found) for name, found in items.items()})
+
+    return fake_render
+
+
+def test_param_unknown_to_aviutl2_is_reported_after_rendering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 本体の効果は起動する前には確かめないが、描いた後に AviUtl2 が認識した項目で確かめる。
+    items = {"標準描画": (EffectItem("X", "number"), EffectItem("透明度", "number"))}
+    monkeypatch.setattr(prepare_module, "render", _render_returning_items(items))
+    environment = _environment(tmp_path)
+    project = Project(320, 240, [TimelineObject(0, 0, 9, [Effect("標準描画", {"透明率": "50"})])])
+    prepared = prepare_render(environment, project, [0], tmp_path / "work")
+
+    with pytest.raises(ValueError, match="AviUtl2 が認識した項目「透明率」はありません") as error:
+        render_prepared(environment, prepared)
+
+    assert "あるのは: X、透明度" in str(error.value)
+
+
+def test_known_params_pass_the_check_after_rendering(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    items = {"標準描画": (EffectItem("透明度", "number"),)}
+    monkeypatch.setattr(prepare_module, "render", _render_returning_items(items))
+    environment = _environment(tmp_path)
+    project = Project(320, 240, [TimelineObject(0, 0, 9, [Effect("標準描画", {"透明度": "50"})])])
+
+    render_prepared(environment, prepare_render(environment, project, [0], tmp_path / "work"))
 
 
 def test_fixture_passes_show_window_option_to_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,7 +183,8 @@ def test_fixture_passes_show_window_option_to_runner(tmp_path: Path, monkeypatch
     shown = []
 
     def fake_render(*args: object) -> RenderResult:
-        shown.append(args[-1])
+        # 引数の並びは runner.render と同じ（show_window は 9 番目）。
+        shown.append(args[8])
         return RenderResult({}, "")
 
     monkeypatch.setattr(prepare_module, "render", fake_render)

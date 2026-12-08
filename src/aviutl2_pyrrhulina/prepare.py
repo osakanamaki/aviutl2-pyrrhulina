@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from aviutl2_pyrrhulina.effect_items import effect_names, unrecognized_param_errors
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.project import PreviewTarget, Project, TimelineObject, add_preview_capture
 from aviutl2_pyrrhulina.runner import RenderResult, check_path_lengths, render, work_paths
@@ -32,6 +33,8 @@ class PreparedRender:
     work_dir: Path
     # selected を渡したときだけ、プレビューとして描くための目印。
     preview: PreviewTarget | None
+    # 描いた後に、AviUtl2 が認識した設定項目で項目名を確かめる効果（check_params=False なら空）。
+    checked_effects: tuple[str, ...] = ()
 
 
 def prepare_render(
@@ -50,6 +53,7 @@ def prepare_render(
       AviUtl2 は知らない項目を無視して既定値で描くので、打ち間違いに気づけないため。
       わざと知らない項目を渡すときは check_params=False にする。
       確かめを省いた効果があれば、確かめが効いていないことに気づけるよう警告する。
+      本体の効果も含めたすべての効果は、描いた後に render_prepared が AviUtl2 の項目で確かめ直す。
     - パスが Windows の上限を超えるなら、フォルダを作る前に AviUtl2Error にする。
     - selected を渡すと、プレビューの描画結果を受け取るためのオブジェクトを足す（add_preview_capture）。
 
@@ -72,7 +76,8 @@ def prepare_render(
         # 書き出すプロジェクトも、実際に開くもの（受け取り用のオブジェクトを足したもの）にする。
         project, preview = add_preview_capture(project, selected)
     project.write(project_path)
-    return PreparedRender(project, project_path, frames, work_dir, preview)
+    checked_effects = effect_names(project) if check_params else ()
+    return PreparedRender(project, project_path, frames, work_dir, preview, checked_effects)
 
 
 def render_prepared(
@@ -87,8 +92,12 @@ def render_prepared(
     """prepare_render で書き出したプロジェクトを開いて描画する。引数の意味は runner.render と同じ。
 
     AviUtl2 のウィンドウは、既定では表示しない（show_window=True で表示する）。
+
+    prepare_render で check_params=True だったときは、プロジェクトの効果の設定項目を AviUtl2 から読み、
+    AviUtl2 が認識していない項目名を渡していれば ValueError にする（本体の効果も確かめられる）。
+    AviUtl2 が知らない効果の名前なら AviUtl2Error になる。
     """
-    return render(
+    result = render(
         environment,
         prepared.project_path,
         prepared.frames,
@@ -98,4 +107,9 @@ def render_prepared(
         ignore_log_errors,
         prepared.preview,
         show_window,
+        prepared.checked_effects,
     )
+    errors = unrecognized_param_errors(prepared.project, result.effect_items)
+    if errors:
+        raise ValueError("\n".join(errors))
+    return result
