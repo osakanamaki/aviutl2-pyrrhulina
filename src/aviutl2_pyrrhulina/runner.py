@@ -189,7 +189,7 @@ def render(
 
     logs_before = set(environment.log_dir.glob("*.log"))
     process = subprocess.Popen(
-        [str(environment.exe), str(project_path)],
+        environment.command_line(project_path),
         cwd=environment.root,
         env={**os.environ, JOB_ENV_VAR: str(job_path)},
         startupinfo=None if show_window else hidden_window_startupinfo(),
