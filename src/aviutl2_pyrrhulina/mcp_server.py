@@ -7,6 +7,7 @@
 """
 
 import argparse
+import io
 import json
 import os
 import sys
@@ -303,6 +304,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
 
     # 標準出力は MCP の通信に使うので、知らせは標準エラー出力に出す。
+    # パイプにつながると、Python は Windows の既定の文字コード（cp932）で書くが、MCP クライアントの
+    # 多くはログを UTF-8 として読むので、日本語の見出しやパスが文字化けする。UTF-8 で書くようにする
+    # （MCP の SDK は標準出力を自分で UTF-8 にしているので、通信には影響しない）。
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8")
     _notify(f"AviUtl2: {app_dir}")
     for name, folder in scripts.items():
         _notify(f"スクリプト: {name} = {folder}")

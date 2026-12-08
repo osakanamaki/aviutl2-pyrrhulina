@@ -7,6 +7,9 @@ import asyncio
 import base64
 import io
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -364,6 +367,41 @@ def test_parse_scripts(tmp_path: Path) -> None:
 def test_main_stops_when_aviutl2_is_missing(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match=r"aviutl2\.exe が見つかりません"):
         main(["--app", str(tmp_path)])
+
+
+def test_startup_notices_are_utf8_even_through_pipe(tmp_path: Path) -> None:
+    # MCP クライアントはサーバーをパイプにつないで起動し、標準エラー出力を UTF-8 のログとして読むことが多い。
+    # 何もしないと、パイプへは Windows の既定の文字コード（cp932）で書かれて文字化けする（#53 のレビュー）。
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    # 起動するときは aviutl2.exe があるかだけを見るので、中身は空でよい。
+    (app_dir / "aviutl2.exe").write_bytes(b"")
+    work_dir = tmp_path / "作業"
+    # 利用者の環境の設定で UTF-8 になってしまわないよう、文字コードを決める環境変数を外す。
+    environment = {
+        key: value for key, value in os.environ.items() if key not in ("PYTHONIOENCODING", "PYTHONUTF8")
+    }
+
+    # 標準入力を閉じておくと、サーバーは通信の終わりとみなして終了する。
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "aviutl2_pyrrhulina.mcp_server",
+            "--app",
+            str(app_dir),
+            "--work-dir",
+            str(work_dir),
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        env=environment,
+        timeout=60,
+        check=False,
+    )
+
+    stderr = completed.stderr.decode("utf-8")
+    assert f"作業フォルダ: {work_dir.resolve()}" in stderr
 
 
 @pytest.mark.aviutl2
