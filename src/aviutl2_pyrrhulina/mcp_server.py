@@ -1,0 +1,287 @@
+"""AI（MCP クライアント）から、検証用の AviUtl2 でスクリプトを描いて確かめる MCP サーバー（#34）。
+
+入れ方: pip install "aviutl2-pyrrhulina[mcp] @ <wheel の URL>"
+起動: aviutl2-pyrrhulina-mcp --script <フォルダ名>=<スクリプトのフォルダ> [--baselines <フォルダ>]
+
+中身は workbench.Workbench にあり、ここでは MCP のツールとして公開するだけにする。
+"""
+
+import argparse
+import json
+import os
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+try:
+    from mcp.server.mcpserver import Image, MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+except ModuleNotFoundError as error:  # pragma: no cover - 入れていないときの案内だけ
+    raise SystemExit(
+        "MCP サーバーには追加の依存が要ります。"
+        '`pip install "aviutl2-pyrrhulina[mcp] @ <wheel の URL>"` で入れてください'
+    ) from error
+
+from aviutl2_pyrrhulina.compare import ImageComparison
+from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_environment
+from aviutl2_pyrrhulina.lua_check import ScriptLoadError
+from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject
+from aviutl2_pyrrhulina.runner import AviUtl2Error
+from aviutl2_pyrrhulina.workbench import MAX_FRAMES, MAX_TIMEOUT_SECONDS, RenderReport, Workbench
+
+_INSTRUCTIONS = """\
+AviUtl2 のスクリプトを、普段の AviUtl2 から切り離した検証用の環境で描いて確かめるためのサーバーです。
+描くたびに AviUtl2 を起動し直すので、スクリプトを直したらそのまま render を呼べば反映されます。
+
+おすすめの流れ:
+1. list_scripts で、置いたスクリプトと設定項目の名前を見る（本体の効果は list_effect_items で見る）
+2. check_project で、起動せずに項目名の打ち間違いと Lua の読み込みエラーを見つける
+3. render で描き、画像とログのエラー（log_errors）を見る。selected_index を渡すと、
+   そのオブジェクトを選択したプレビューとして描く（obj.getoption("gui") が true になる）
+4. 必要なら read_log でログの全文を、compare_with_baseline で基準画像との差を見る
+"""
+
+
+# 上限の数をツールの説明に入れるので、docstring ではなく文字列で渡す。
+_RENDER_DESCRIPTION = f"""\
+project を検証用の AviUtl2 で描き、各フレームの画像（PNG）と、ログのエラーなどを返す。
+
+frames は描くフレーム番号（{MAX_FRAMES} 個まで）。
+selected_index を渡すと、objects のその番号のオブジェクトを選択して、プレビューとして描く。
+timeout は秒（{MAX_TIMEOUT_SECONDS} まで）。過ぎたら AviUtl2 を止めてエラーを返す。
+AviUtl2 がダイアログを出して止まったときは、その文言をエラーで返す。
+ログにスクリプトのエラーがあっても画像は返し、log_errors に載せる。"""
+
+
+class EffectSpec(BaseModel):
+    """オブジェクトに付ける効果（.aup2 の 1 節）。"""
+
+    name: str = Field(description="効果の名前（.aup2 の effect.name）。スクリプトなら list_scripts の name")
+    params: dict[str, str | int | float] = Field(
+        default_factory=dict,
+        description=(
+            '設定項目の名前と値（例: {"サイズ": 100}）。名前は AviUtl2 で保存した .aup2 に書かれるもの。'
+            "値を動かすときは「開始,各中間点,終了,移動方法,0」の形で書く"
+            '（例: 中間点なしで 0 から 100 へ "0,100,直線移動,0"）'
+        ),
+    )
+
+
+class ObjectSpec(BaseModel):
+    """タイムラインのオブジェクト。"""
+
+    layer: int = Field(ge=0, description="レイヤー番号（0 から）")
+    start: int = Field(ge=0, description="開始フレーム")
+    end: int = Field(ge=0, description="終了フレーム（1 フレームだけなら start と同じ）")
+    effects: list[EffectSpec] = Field(
+        description='効果の並び。描画するオブジェクトは、最後に "標準描画" などを置く'
+    )
+    midpoints: list[int] = Field(default_factory=list, description="中間点のフレーム番号（開始と終了の間）")
+
+
+class ProjectSpec(BaseModel):
+    """描くプロジェクト。"""
+
+    width: int = Field(gt=0, le=8192, description="幅（ピクセル）")
+    height: int = Field(gt=0, le=8192, description="高さ（ピクセル）")
+    objects: list[ObjectSpec] = Field(description="置くオブジェクト")
+    rate: int = Field(default=30, gt=0, description="フレームレートの分子")
+    scale: int = Field(default=1, gt=0, description="フレームレートの分母")
+
+    def to_project(self) -> Project:
+        objects = []
+        for spec in self.objects:
+            effects = [Effect(effect.name, dict(effect.params)) for effect in spec.effects]
+            objects.append(TimelineObject(spec.layer, spec.start, spec.end, effects, tuple(spec.midpoints)))
+        return Project(self.width, self.height, objects, rate=self.rate, scale=self.scale)
+
+
+def build_server(workbench: Workbench) -> MCPServer:
+    server = MCPServer("aviutl2-pyrrhulina", instructions=_INSTRUCTIONS)
+
+    @server.tool()
+    def list_scripts() -> list[dict[str, object]]:
+        """検証用の環境に置いたスクリプト（効果）と、.aup2 に書ける設定項目の名前を返す。"""
+        with _as_tool_error():
+            definitions = workbench.scripts()
+        scripts: list[dict[str, object]] = []
+        for definition in definitions:
+            scripts.append(
+                {
+                    "name": definition.name,
+                    "file": f"{definition.path.parent.name}/{definition.path.name}",
+                    "language": definition.language,
+                    "params": [
+                        {"name": item.label, "kind": item.kind, "default": item.default}
+                        for item in definition.items
+                    ],
+                    "unsupported_lines": list(definition.unsupported_lines),
+                }
+            )
+        return scripts
+
+    @server.tool()
+    def check_project(project: ProjectSpec) -> dict[str, object]:
+        """AviUtl2 を起動せずに、項目名の打ち間違いと、Lua で読み込めないスクリプトを見つける。"""
+        with _as_tool_error():
+            check = workbench.check(project.to_project())
+        return {
+            "ok": check.ok,
+            "param_errors": check.param_errors,
+            "unchecked_reasons": check.unchecked_reasons,
+            "script_load_errors": check.script_load_errors,
+            "script_check_skipped": check.script_check_skipped,
+        }
+
+    @server.tool(description=_RENDER_DESCRIPTION, structured_output=False)
+    def render(
+        project: ProjectSpec,
+        frames: list[int],
+        selected_index: int | None = None,
+        timeout: float = 60,
+    ) -> list[str | Image]:
+        with _as_tool_error():
+            report = workbench.render(
+                project.to_project(), frames, selected_index=selected_index, timeout=timeout
+            )
+        contents: list[str | Image] = [_render_summary(report)]
+        for frame, path in sorted(report.result.image_paths.items()):
+            contents.append(f"フレーム {frame}:")
+            contents.append(Image(path=path))
+        return contents
+
+    @server.tool()
+    def read_log(containing: str = "") -> list[str]:
+        """最後に描いたときの AviUtl2 のログの行を返す。containing を渡すと、それを含む行だけにする。
+
+        スクリプトの print は「[SCRIPT] [スクリプト名] 本文」の形で出る。
+        """
+        with _as_tool_error():
+            return workbench.log_lines(containing)
+
+    @server.tool()
+    def list_effect_items(effect_names: list[str]) -> dict[str, list[dict[str, str]]]:
+        """AviUtl2 が認識した効果の設定項目を、AviUtl2 を起動して読む。
+
+        "標準描画" など、本体の効果も読める。
+        """
+        with _as_tool_error():
+            items = workbench.effect_items(effect_names)
+        return {
+            name: [{"name": item.name, "kind": item.kind} for item in found] for name, found in items.items()
+        }
+
+    @server.tool()
+    def compare_with_baseline(
+        baseline_name: str, frame: int, tolerance: int = 0, update: bool = False
+    ) -> dict[str, object]:
+        """最後に描いた frame の画像を、基準画像 <baseline_name>.png と比べる。
+
+        tolerance は各画素・各チャンネルで許す差（0〜255）。
+        update=True なら、比べずに今回の画像で基準画像を書く。利用者が画像を見て承認したときだけ使う。
+        """
+        with _as_tool_error():
+            comparison = workbench.compare(baseline_name, frame, tolerance=tolerance, update=update)
+        return _comparison_summary(comparison)
+
+    return server
+
+
+# AI に理由を伝えたい、予想できる失敗。MCP の SDK は、ToolError 以外の例外の文言を隠して
+# 「Error executing tool」とだけ返すので、ToolError に包み直す。
+_EXPECTED_ERRORS = (ValueError, AviUtl2Error, ScriptLoadError, FileNotFoundError, RuntimeError)
+
+
+@contextmanager
+def _as_tool_error() -> Generator[None]:
+    try:
+        yield
+    except _EXPECTED_ERRORS as error:
+        raise ToolError(str(error)) from error
+
+
+def _render_summary(report: RenderReport) -> str:
+    result = report.result
+    summary = {
+        "app_version": result.app_version,
+        "frames": {str(frame): str(path) for frame, path in sorted(result.image_paths.items())},
+        "render_ms": {str(frame): ms for frame, ms in sorted(result.render_ms.items())},
+        "log_errors": report.log_errors,
+        "param_errors": report.param_errors,
+        "unchecked_reasons": report.unchecked_reasons,
+    }
+    return json.dumps(summary, ensure_ascii=False, indent=2)
+
+
+def _comparison_summary(comparison: ImageComparison) -> dict[str, object]:
+    return {
+        "passed": comparison.passed,
+        "status": comparison.status.value,
+        "description": comparison.describe(),
+        "baseline": str(comparison.baseline_path),
+    }
+
+
+def parse_scripts(values: Sequence[str]) -> dict[str, Path]:
+    """「フォルダ名=フォルダ」の並びを、Script フォルダの下に置くフォルダ名とその中身にする。"""
+    scripts: dict[str, Path] = {}
+    for value in values:
+        name, separator, folder = value.partition("=")
+        if not separator or not name or not folder:
+            raise SystemExit(f"--script は「フォルダ名=フォルダ」の形で渡してください: {value!r}")
+        path = Path(folder)
+        if not path.is_dir():
+            raise SystemExit(f"--script のフォルダが見つかりません: {path}")
+        scripts[name] = path
+    return scripts
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        prog="aviutl2-pyrrhulina-mcp",
+        description="検証用の AviUtl2 でスクリプトを描いて確かめる MCP サーバー（stdio）",
+    )
+    parser.add_argument(
+        "--app",
+        default=os.environ.get("AVIUTL2_APP", DEFAULT_APP_DIR),
+        help="複製元の AviUtl2 のフォルダ（既定: 環境変数 AVIUTL2_APP、無ければ %(default)s）",
+    )
+    parser.add_argument(
+        "--script",
+        action="append",
+        default=[],
+        metavar="フォルダ名=フォルダ",
+        help="Script フォルダの下に置くスクリプトのフォルダ。何度でも渡せる",
+    )
+    parser.add_argument(
+        "--plugin", action="append", default=[], type=Path, help="Plugin フォルダに置くファイルかフォルダ"
+    )
+    parser.add_argument(
+        "--work-dir",
+        type=Path,
+        default=Path(".aviutl2-pyrrhulina") / "mcp",
+        help="検証用の環境と描画結果を置くフォルダ（既定: %(default)s）",
+    )
+    parser.add_argument(
+        "--baselines", type=Path, help="基準画像を置くフォルダ（compare_with_baseline に使う）"
+    )
+    parser.add_argument("--show-window", action="store_true", help="AviUtl2 のウィンドウを表示して描く")
+    args = parser.parse_args(argv)
+
+    app_dir = Path(args.app)
+    if not (app_dir / "aviutl2.exe").exists():
+        raise SystemExit(f"aviutl2.exe が見つかりません: {app_dir}（--app で指定してください）")
+    scripts = parse_scripts(args.script)
+    plugins = list(args.plugin)
+
+    def environment_factory(root: Path) -> Environment:
+        return create_environment(root, app_dir, scripts, plugins=plugins)
+
+    workbench = Workbench(environment_factory, args.work_dir, args.baselines, show_window=args.show_window)
+    build_server(workbench).run("stdio")
+
+
+if __name__ == "__main__":
+    main()
