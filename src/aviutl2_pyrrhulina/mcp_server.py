@@ -9,6 +9,7 @@
 import argparse
 import json
 import os
+import sys
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -175,16 +176,23 @@ def build_server(workbench: Workbench) -> MCPServer:
 
     @server.tool()
     def compare_with_baseline(
-        baseline_name: str, frame: int, tolerance: int = 0, update: bool = False
+        baseline_name: str, frame: int, tolerance: int = 0, update: bool = False, overwrite: bool = False
     ) -> dict[str, object]:
         """最後に描いた frame の画像を、基準画像 <baseline_name>.png と比べる。
 
         tolerance は各画素・各チャンネルで許す差（0〜255）。
-        update=True なら、比べずに今回の画像で基準画像を書く。利用者が画像を見て承認したときだけ使う。
+        update=True なら、今回の画像で基準画像を作る。利用者が画像を見て承認したときだけ使う。
+        すでにある基準画像を置き換えるには overwrite=True も要る。置き換えたときは、
+        置き換える前の基準画像との差を previous に入れて返すので、利用者に伝える。
         """
         with _as_tool_error():
-            comparison = workbench.compare(baseline_name, frame, tolerance=tolerance, update=update)
-        return _comparison_summary(comparison)
+            baseline = workbench.compare(
+                baseline_name, frame, tolerance=tolerance, update=update, overwrite=overwrite
+            )
+        summary = _comparison_summary(baseline.comparison)
+        if baseline.previous is not None:
+            summary["previous"] = _comparison_summary(baseline.previous)
+        return summary
 
     return server
 
@@ -221,6 +229,8 @@ def _comparison_summary(comparison: ImageComparison) -> dict[str, object]:
         "status": comparison.status.value,
         "description": comparison.describe(),
         "baseline": str(comparison.baseline_path),
+        "max_difference": comparison.max_difference,
+        "diff_image": str(comparison.diff_path) if comparison.diff_path is not None else None,
     }
 
 
@@ -268,19 +278,72 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--baselines", type=Path, help="基準画像を置くフォルダ（compare_with_baseline に使う）"
     )
     parser.add_argument("--show-window", action="store_true", help="AviUtl2 のウィンドウを表示して描く")
+    parser.add_argument(
+        "--self-check",
+        action="store_true",
+        help=(
+            "サーバーを起動せずに、プレビューと出力が同じ画像になるかを確かめて終わる。"
+            "AviUtl2 を更新したら、AI に使わせる前に実行する"
+        ),
+    )
     args = parser.parse_args(argv)
 
-    app_dir = Path(args.app)
+    # 相対パスは、MCP クライアントがサーバーを起動したときのカレントフォルダから決まる。
+    # クライアントによっては利用者のプロジェクトではないので、ここで絶対パスにして、使う場所を知らせる。
+    app_dir = Path(args.app).resolve()
     if not (app_dir / "aviutl2.exe").exists():
         raise SystemExit(f"aviutl2.exe が見つかりません: {app_dir}（--app で指定してください）")
-    scripts = parse_scripts(args.script)
-    plugins = list(args.plugin)
+    scripts = {name: folder.resolve() for name, folder in parse_scripts(args.script).items()}
+    plugins = [plugin.resolve() for plugin in args.plugin]
+    work_dir = args.work_dir.resolve()
+    baseline_dir = args.baselines.resolve() if args.baselines is not None else None
+
+    if args.self_check:
+        _run_self_check(app_dir, work_dir, show_window=args.show_window)
+        return
+
+    # 標準出力は MCP の通信に使うので、知らせは標準エラー出力に出す。
+    _notify(f"AviUtl2: {app_dir}")
+    for name, folder in scripts.items():
+        _notify(f"スクリプト: {name} = {folder}")
+    for plugin in plugins:
+        _notify(f"プラグイン: {plugin}")
+    _notify(f"作業フォルダ: {work_dir}")
+    _notify(f"基準画像のフォルダ: {baseline_dir if baseline_dir is not None else '（指定なし）'}")
 
     def environment_factory(root: Path) -> Environment:
         return create_environment(root, app_dir, scripts, plugins=plugins)
 
-    workbench = Workbench(environment_factory, args.work_dir, args.baselines, show_window=args.show_window)
+    workbench = Workbench(environment_factory, work_dir, baseline_dir, show_window=args.show_window)
     build_server(workbench).run("stdio")
+
+
+def _notify(message: str) -> None:
+    print(f"[aviutl2-pyrrhulina-mcp] {message}", file=sys.stderr, flush=True)
+
+
+def _run_self_check(app_dir: Path, work_dir: Path, *, show_window: bool) -> None:
+    """プレビューと出力が同じ画像になるかを確かめる。違えば、終了コード 1 で終わる。"""
+
+    # 利用者のスクリプトに左右されないよう、スクリプトもプラグインも置かない環境で確かめる。
+    def environment_factory(root: Path) -> Environment:
+        return create_environment(root, app_dir, {})
+
+    workbench = Workbench(environment_factory, work_dir / "self-check", show_window=show_window)
+    print(f"AviUtl2: {app_dir}")
+    try:
+        comparison = workbench.self_check()
+    except _EXPECTED_ERRORS as error:
+        print(f"確かめられませんでした:\n{error}")
+        raise SystemExit(1) from error
+    print(comparison.describe())
+    if not comparison.passed:
+        print(
+            "プレビューと出力が一致しません。AviUtl2 の更新で、プレビューの描き方が変わった可能性があります。"
+            "MCP の render の selected_index（プレビュー）は使わず、ピルリナの更新を待ってください"
+        )
+        raise SystemExit(1)
+    print("プレビューと出力が一致しました。MCP サーバーを使えます")
 
 
 if __name__ == "__main__":

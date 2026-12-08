@@ -22,6 +22,7 @@ from PIL import Image
 from aviutl2_pyrrhulina.environment import Environment, create_environment
 from aviutl2_pyrrhulina.mcp_server import build_server, main, parse_scripts
 from aviutl2_pyrrhulina.project import Project
+from aviutl2_pyrrhulina.runner import AviUtl2Error
 from aviutl2_pyrrhulina.script import read_scripts
 from aviutl2_pyrrhulina.workbench import MAX_FRAMES, Workbench
 
@@ -234,7 +235,73 @@ def test_compare_finds_changed_image(tmp_path: Path) -> None:
 
     assert comparison["passed"] is False
     assert comparison["status"] == "不一致"
+    assert comparison["max_difference"] == 255
     assert (baseline_dir / "square.png").exists()
+
+
+def _baseline_color(tmp_path: Path) -> object:
+    with Image.open(tmp_path / "baselines" / "square.png") as image:
+        return image.convert("RGBA").getpixel((0, 0))
+
+
+def test_existing_baseline_is_not_overwritten_without_overwrite(tmp_path: Path) -> None:
+    # AI の判断だけでうっかり置き換えないよう、作るときと置き換えるときを分ける。
+    first = _workbench(tmp_path, Scenario(color=(0, 0, 255, 255)))
+    _call(first, "render", {"project": _PROJECT, "frames": [0]})
+    first.compare("square", 0, update=True)
+    changed = _workbench(tmp_path, Scenario(color=(255, 0, 0, 255)))
+    _call(changed, "render", {"project": _PROJECT, "frames": [0]})
+
+    result = _call(changed, "compare_with_baseline", {"baseline_name": "square", "frame": 0, "update": True})
+
+    assert result.is_error
+    assert "overwrite=True" in _texts(result)[0]
+    assert _baseline_color(tmp_path) == (0, 0, 255, 255)
+
+
+def test_overwrite_returns_difference_from_previous_baseline(tmp_path: Path) -> None:
+    first = _workbench(tmp_path, Scenario(color=(0, 0, 255, 255)))
+    _call(first, "render", {"project": _PROJECT, "frames": [0]})
+    first.compare("square", 0, update=True)
+    changed = _workbench(tmp_path, Scenario(color=(255, 0, 0, 255)))
+    _call(changed, "render", {"project": _PROJECT, "frames": [0]})
+
+    summary = _value(
+        _call(
+            changed,
+            "compare_with_baseline",
+            {"baseline_name": "square", "frame": 0, "update": True, "overwrite": True},
+        )
+    )
+
+    assert summary["status"] == "基準画像を更新"
+    assert summary["previous"]["status"] == "不一致"
+    assert summary["previous"]["max_difference"] == 255
+    assert _baseline_color(tmp_path) == (255, 0, 0, 255)
+
+
+def test_overwrite_needs_update(tmp_path: Path) -> None:
+    workbench = _workbench(tmp_path)
+    _call(workbench, "render", {"project": _PROJECT, "frames": [0]})
+
+    result = _call(
+        workbench, "compare_with_baseline", {"baseline_name": "square", "frame": 0, "overwrite": True}
+    )
+
+    assert result.is_error
+    assert "update=True と一緒に" in _texts(result)[0]
+
+
+def test_self_check_compares_preview_with_output(tmp_path: Path) -> None:
+    comparison = _workbench(tmp_path, Scenario(color=(10, 20, 30, 128))).self_check()
+
+    assert comparison.passed
+
+
+def test_self_check_rejects_empty_output(tmp_path: Path) -> None:
+    # 何も描かれていなければ、プレビューと出力が一致しても確かめたことにならない。
+    with pytest.raises(AviUtl2Error, match="空"):
+        _workbench(tmp_path, Scenario(color=(0, 0, 0, 0))).self_check()
 
 
 @pytest.mark.parametrize("name", ["../outside", "a/b", "a\\b", "", "x" * 65, "C:"])
@@ -321,3 +388,18 @@ def test_real_aviutl2_renders_and_reads_items(tmp_path: Path, pytestconfig: pyte
     assert _images(rendered)[0].size == (320, 240)
     assert {"name": "サイズ", "kind": "number"} in items["square"]
     assert {"name": "合成モード", "kind": "select"} in items["標準描画"]
+
+
+@pytest.mark.aviutl2
+def test_real_aviutl2_self_check_passes(tmp_path: Path, pytestconfig: pytest.Config) -> None:
+    # aviutl2-pyrrhulina-mcp --self-check と同じ確かめ。本体を更新して一致しなくなったら、ここで気づく。
+    app_dir = Path(pytestconfig.getoption("--aviutl2-app"))
+    if not (app_dir / "aviutl2.exe").exists():
+        pytest.skip(f"AviUtl2 が見つかりません: {app_dir}")
+
+    def environment_factory(root: Path) -> Environment:
+        return create_environment(root, app_dir, {})
+
+    comparison = Workbench(environment_factory, tmp_path / "work").self_check()
+
+    assert comparison.passed, comparison.describe()

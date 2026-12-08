@@ -26,8 +26,8 @@ from aviutl2_pyrrhulina.effect_items import EffectItem
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
 from aviutl2_pyrrhulina.prepare import check_rendered_params, prepare_render, render_prepared
-from aviutl2_pyrrhulina.project import Project
-from aviutl2_pyrrhulina.runner import RenderResult, render
+from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject
+from aviutl2_pyrrhulina.runner import AviUtl2Error, RenderResult, render
 from aviutl2_pyrrhulina.script import ScriptDefinition, unchecked_param_reasons, unknown_param_errors
 
 # 1 回で描けるフレームの数の上限。画像はすべて AI に返すので、多すぎると応答が大きくなりすぎる。
@@ -72,6 +72,15 @@ class RenderReport:
     @property
     def log_errors(self) -> list[str]:
         return self.result.log_errors
+
+
+@dataclass(frozen=True)
+class BaselineResult:
+    """基準画像と比べた（または基準画像を書いた）結果。"""
+
+    comparison: ImageComparison
+    # 基準画像を置き換えたときだけ、置き換える前の基準画像と比べた結果。
+    previous: ImageComparison | None = None
 
 
 class Workbench:
@@ -198,12 +207,23 @@ class Workbench:
             return result.log_lines(containing)
 
     def compare(
-        self, baseline_name: str, frame: int, *, tolerance: int = 0, update: bool = False
-    ) -> ImageComparison:
+        self,
+        baseline_name: str,
+        frame: int,
+        *,
+        tolerance: int = 0,
+        update: bool = False,
+        overwrite: bool = False,
+    ) -> BaselineResult:
         """最後に描いた frame の画像を、基準画像 <baseline_name>.png と比べる。
 
-        update=True なら、比べずに今回の画像で基準画像を書く（人が画像を見て承認した後に使う）。
+        update=True なら、今回の画像で基準画像を書く（人が画像を見て承認した後に使う）。
+        すでにある基準画像を置き換えるには、overwrite=True も要る。AI の判断だけで
+        うっかり置き換えないよう、作るときと置き換えるときを分けている（#52 のレビュー）。
+        置き換えるときは、書く前に前の基準画像と比べ、その結果を previous に入れて返す。
         """
+        if overwrite and not update:
+            raise ValueError("overwrite=True は、update=True と一緒に渡してください")
         with self._lock:
             if self._baseline_dir is None:
                 raise ValueError(
@@ -225,14 +245,53 @@ class Workbench:
             if baseline_path.resolve().parent != self._baseline_dir:
                 raise ValueError(f"基準画像のフォルダの外は指定できません: {baseline_name!r}")
             image: Image.Image = result.images[frame]
-            return compare_images(
+            evidence_dir = self.render_dir / "compare" / baseline_name
+            previous = None
+            if update and baseline_path.exists():
+                if not overwrite:
+                    raise ValueError(
+                        f"基準画像 {baseline_name}.png はもうあります。比べるときは update を外してください。"
+                        "置き換えるのは、利用者が画像を見て承認したときだけにし、"
+                        "overwrite=True も渡してください"
+                    )
+                # 何を置き換えたかが分かるよう、書く前に前の基準画像と比べておく。
+                previous = compare_images(
+                    image,
+                    baseline_path,
+                    evidence_dir / "previous",
+                    tolerance=tolerance,
+                    app_version=result.app_version,
+                )
+            comparison = compare_images(
                 image,
                 baseline_path,
-                self.render_dir / "compare" / baseline_name,
+                evidence_dir,
                 tolerance=tolerance,
                 update=update,
                 app_version=result.app_version,
             )
+            return BaselineResult(comparison, previous)
+
+    def self_check(self, *, timeout: float = 60) -> ImageComparison:
+        """プレビューとして描いた画像が、出力として描いた画像と同じになるかを確かめる。
+
+        プレビューの描画（gui が true の描画）は、AviUtl2 の公開されていない動き（フィルタが掛かる順番など）に
+        頼っている。本体の更新で変わると、合成の途中の画像を結果として返すおそれがある（#34）。
+        AviUtl2 を更新したら、AI に使わせる前にこれで確かめる。本体の効果だけで組み立てるので、
+        利用者のスクリプトには左右されない。
+        """
+        project = _self_check_project()
+        output = self.render(project, [3], timeout=timeout).result.images[3]
+        preview = self.render(project, [3], selected_index=0, timeout=timeout).result.images[3]
+        if output.getbbox() is None:
+            raise AviUtl2Error("確かめるための出力の画像が、空（すべて透明）でした")
+        check_dir = self._work_dir / "self_check"
+        shutil.rmtree(check_dir, ignore_errors=True)
+        check_dir.mkdir(parents=True)
+        output_path = check_dir / "output.png"
+        output.save(output_path)
+        # プレビューは不透明度を掛けた半精度浮動小数から割り戻すので、半透明の部分は丸めの差を許す。
+        return compare_images(preview, output_path, check_dir, tolerance=1)
 
     def _new_environment(self) -> Environment:
         return self._environment_factory(self._work_dir / "app")
@@ -241,6 +300,25 @@ class Workbench:
         if self._last_result is None:
             raise ValueError("まだ描いていません。先に render を呼んでください")
         return self._last_result
+
+
+def _self_check_project() -> Project:
+    """半透明の図形の上に、別のレイヤーの図形を重ねたプロジェクト（e2e の
+    test_preview_matches_output_including_translucent_pixels と同じ考え方を、本体の効果だけで組む）。"""
+    # 色を変えておくと、重なる順番が変わったときも画像が変わるので気づける（同じ色だと見分けられない）。
+    translucent = TimelineObject(
+        0,
+        0,
+        9,
+        [Effect("図形", {"サイズ": "100", "色": "ff0000"}), Effect("標準描画", {"透明度": "50.00"})],
+    )
+    above = TimelineObject(
+        1,
+        0,
+        9,
+        [Effect("図形", {"サイズ": "60", "色": "0000ff"}), Effect("標準描画", {"X": "40.00", "Y": "30.00"})],
+    )
+    return Project(320, 240, [translucent, above])
 
 
 def _static_check(environment: Environment, project: Project) -> StaticCheck:

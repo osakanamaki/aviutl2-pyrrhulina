@@ -73,7 +73,7 @@ AviUtl2は頻繁に更新されます。`plugin/sdk`（submodule）の元の [av
 ### 更新が来たときの手順
 
 1. Dependabot が submodule を更新する pull request を作ります。CI（`.github/workflows/ci.yml`）がビルドを確かめます（使っているヘッダ `plugin2.h` / `logger2.h` の破壊的変更はここで見つかります）。
-2. 手元のAviUtl2本体を更新し、`uv run task test:e2e` を実行します。
+2. 手元のAviUtl2本体を更新し、`uv run task test:e2e` を実行します。プレビューと出力が同じ画像になるかの確かめ（`test_preview_matches_output_including_translucent_pixels` と、MCPの `--self-check` と同じ確かめをする `test_real_aviutl2_self_check_passes`）も、ここに含まれます。
 3. 通ったら、同じ pull request でREADMEのバッジ（AviUtl2のバージョン・SDKの日付）を書き換えてマージします。SDKの日付は `plugin/sdk/CHANGELOG.md` の先頭の日付です。
 4. `plugin/agent.cpp` かPython側を直したときだけ、パッチリリースします。
 
