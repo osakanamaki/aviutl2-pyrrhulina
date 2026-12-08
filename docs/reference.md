@@ -51,7 +51,7 @@
 | `allow_log_errors` | `True` なら、ログにエラーがあっても例外にしない |
 | `ignore_log_errors` | 例外にしないエラー行に含まれる文字列の並び |
 | `selected` | 選択するオブジェクト（`TimelineObject`）。渡すとプレビューとして描画し、そのオブジェクトの `obj.getoption("gui")` が `true` になる（[説明](testing.md#選択中のオブジェクトとして描画するobjgetoptiongui)）。`project.objects` に無いと `ValueError` |
-| `check_params` | `True` なら、置いたスクリプトの効果に設定行に無い項目名を渡したとき、起動する前に `ValueError` にする（[説明](testing.md#項目名の打ち間違い)） |
+| `check_params` | `True` なら、置いたスクリプトの効果に設定行に無い項目名を渡したとき、起動する前に `ValueError` にする。描いた後にも、本体の効果を含めて、AviUtl2が認識した項目で確かめ直す（[説明](testing.md#項目名の打ち間違い)） |
 
 ### `render_cases(cases, *, width=640, height=480, timeout=60, allow_log_errors=False, ignore_log_errors=(), check_params=True)`
 
@@ -95,6 +95,9 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 | `log_errors` | エラーを示すログの行（`[ERROR]` と、Luaの実行時エラー `script exception`） |
 | `app_version` | 描画したAviUtl2の版（例: `"2.1.20 (2012000)"`）。ログの最初の行から読む。読めなければ `None` |
 | `render_ms` | フレーム番号 → 描画時間（ミリ秒）。AviUtl2のログから読む。同じフレームを何度か描いたとき（プレビュー）は最後の値 |
+| `effect_items` | 効果の名前 → AviUtl2が認識した設定項目（`EffectItem` のタプル）。`check_params=True` で描いたとき、プロジェクトに使った効果について読む |
+
+`EffectItem` の `name` は `.aup2` に書く項目名、`kind` は種別です（`number`（トラックバー）・`check`・`select`・`color`・`number_group` など。SDK の `EFFECT_ITEM_TYPE_*` に対応し、知らない番号は `unknown(番号)`）。
 
 `CaseResult`（`render_cases` の結果）:
 
@@ -112,7 +115,7 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 | `AviUtl2Error` | 描画できなかったとき（時間切れ、フレームが範囲外、ログにエラーがある、など） |
 | `ImageMismatch` | 基準画像が無い、または一致しないとき（`AssertionError` の一種） |
 | `ScriptLoadError` | 置いたスクリプトを、AviUtl2の Lua で読み込めないとき（構文エラー、`local` の上限など）。AviUtl2を起動する前に起きる |
-| `ValueError` | 置いたスクリプトの効果に、設定行に無い項目名を渡したとき（`render`・`prepare_render` の `check_params`） |
+| `ValueError` | 置いたスクリプトの効果に、設定行に無い項目名を渡したとき（起動する前）。AviUtl2が認識していない項目名を渡したとき（描いた後）。どちらも `render`・`prepare_render` の `check_params` |
 | `PackageError` | 配布物をインストール手順どおりに置けないとき |
 
 ## pytest を使わずに使う

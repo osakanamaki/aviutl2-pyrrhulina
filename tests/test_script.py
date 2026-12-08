@@ -10,6 +10,11 @@ from aviutl2_pyrrhulina.script import (
     unknown_param_errors,
 )
 
+# 確かめを省いたときの警告の、理由の前の部分。
+_NOT_CHECKED_BEFORE_LAUNCH = (
+    "起動する前には確かめませんでした（描いた後に、AviUtl2 が認識した項目で確かめます）。"
+)
+
 
 def _parse(text: str, name: str = "my-effect"):
     return parse_script(name, Path(f"{name}.obj2"), 1, text.splitlines())
@@ -182,7 +187,7 @@ def test_skipped_check_is_explained_with_the_line() -> None:
     # 項目名の誤り（末尾の空白）は確かめないが、そのことと理由の行を知らせる。
     assert unknown_param_errors(project, scripts) == []
     assert unchecked_param_reasons(project, scripts) == [
-        "効果 todo の項目名は確かめませんでした。"
+        f"効果 todo の項目名は、{_NOT_CHECKED_BEFORE_LAUNCH}"
         "読み方の分からない設定行があります: --TODO: あとで直す（todo.obj2）"
     ]
 
@@ -202,7 +207,8 @@ def test_skipped_check_of_twin_scripts_is_explained_once() -> None:
     )
 
     assert unchecked_param_reasons(project, scripts) == [
-        "効果 twin の項目名は確かめませんでした。同じ名前のスクリプトが複数あります: twin.obj2、twin.obj2"
+        f"効果 twin の項目名は、{_NOT_CHECKED_BEFORE_LAUNCH}"
+        "同じ名前のスクリプトが複数あります: twin.obj2、twin.obj2"
     ]
 
 

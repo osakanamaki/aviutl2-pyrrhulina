@@ -11,6 +11,8 @@
 //                                   そこにあるオブジェクトを、オブジェクト設定ウィンドウで選択する
 //   preview <フレーム番号>  <目印のレイヤー番号>  <出力ファイルのパス>
 //                                   プレビューとして描画させ、その画像を書く（下の「プレビュー」を参照）
+//   items   <エフェクト名>  <出力ファイルのパス>
+//                                   AviUtl2 が認識したエフェクトの設定項目を、1 行に 1 つ「名前<TAB>種別の番号」で書く（UTF-8）
 // 結果ファイル（命令と同じ順）:
 //   ok      [<幅>  <高さ>]
 //   error   <理由>
@@ -234,6 +236,53 @@ std::string run_select(const std::vector<std::string>& args) {
 	return result;
 }
 
+// ---- 設定項目 ----
+
+struct ItemsRequest {
+	std::wstring effect;
+	std::wstring out_path;
+	std::string lines;  // 書き出す内容（UTF-8）
+	int count = 0;
+};
+
+std::string narrow(const std::wstring& wide) {
+	if (wide.empty()) return {};
+	int n = WideCharToMultiByte(CP_UTF8, 0, wide.data(), (int)wide.size(), nullptr, 0, nullptr, nullptr);
+	std::string utf8(n, '\0');
+	WideCharToMultiByte(CP_UTF8, 0, wide.data(), (int)wide.size(), utf8.data(), n, nullptr, nullptr);
+	return utf8;
+}
+
+// AviUtl2 が認識した設定項目を読む。名前は .aup2 に書く項目名と同じ（エイリアスファイルのキー）。
+// 種別の番号は EDIT_HANDLE::EFFECT_ITEM_TYPE_*（Python 側で名前に直す）。
+std::string run_items(const std::vector<std::string>& args) {
+	if (args.size() != 3) return "error\tbad arguments";
+	auto* request = new ItemsRequest;
+	request->effect = widen(args[1]);
+	request->out_path = widen(args[2]);
+	CallResult called = on_main_thread([](void* param) {
+		auto* request = static_cast<ItemsRequest*>(param);
+		return g_edit->enum_effect_item(request->effect.c_str(), param, [](void* param, LPCWSTR name, int type) {
+			auto* request = static_cast<ItemsRequest*>(param);
+			request->lines += narrow(name ? name : L"") + "\t" + std::to_string(type) + "\n";
+			request->count += 1;
+		});
+	}, request);
+	// 後から呼び出されても壊れないよう、request は解放しない。
+	if (called == CallResult::TimedOut) return "error\tmain thread did not respond";
+	std::string result;
+	if (called == CallResult::Failed) {
+		result = "error\teffect not found";
+	} else {
+		std::ofstream out(request->out_path.c_str(), std::ios::binary);
+		out << request->lines;
+		out.flush();
+		result = out.good() ? "ok\t" + std::to_string(request->count) : "error\tcannot write items file";
+	}
+	delete request;
+	return result;
+}
+
 // ---- プレビュー（冒頭の説明を参照） ----
 
 // 受け取りを待っているプレビューの描画。
@@ -449,6 +498,7 @@ std::string run_command(const std::vector<std::string>& args) {
 	if (args[0] == "render") return run_render(args);
 	if (args[0] == "select") return run_select(args);
 	if (args[0] == "preview") return run_preview(args);
+	if (args[0] == "items") return run_items(args);
 	return "error\tunknown command";
 }
 

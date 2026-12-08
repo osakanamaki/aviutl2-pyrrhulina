@@ -5,6 +5,7 @@ from aviutl2_pyrrhulina.compare import (
     assert_images_match,
     compare_images,
 )
+from aviutl2_pyrrhulina.effect_items import EffectItem
 from aviutl2_pyrrhulina.environment import Environment, create_environment
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_report
 from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
@@ -42,6 +43,7 @@ __all__ = [
     "ComparisonStatus",
     "Effect",
     "Environment",
+    "EffectItem",
     "EvidenceRecord",
     "ImageComparison",
     "ImageMismatch",

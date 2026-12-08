@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image
 
 from aviutl2_pyrrhulina.dialog import Dialog, find_dialogs
+from aviutl2_pyrrhulina.effect_items import EffectItem, read_items_files
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.project import PreviewTarget
 
@@ -92,6 +93,8 @@ class RenderResult:
     image_paths: dict[int, Path] = field(default_factory=dict)
     # フレームごとの描画時間（ミリ秒）。PC によって大きく変わるので、比べるときは比を使う。
     render_ms: dict[int, float] = field(default_factory=dict)
+    # 効果の名前と、AviUtl2 が認識したその設定項目（render の effect_items に渡した効果だけ）。
+    effect_items: dict[str, tuple[EffectItem, ...]] = field(default_factory=dict)
 
     def log_lines(self, containing: str) -> list[str]:
         """スクリプトの print は「[SCRIPT] [スクリプト名] 本文」の形で出る。
@@ -137,6 +140,7 @@ def render(
     ignore_log_errors: Sequence[str] = (),
     preview: PreviewTarget | None = None,
     show_window: bool = False,
+    effect_items: Sequence[str] = (),
 ) -> RenderResult:
     """project_path を開いて frames を描画する。画像とログは work_dir にも残す。
 
@@ -152,11 +156,15 @@ def render(
     AviUtl2 のウィンドウは、既定では表示しない（show_window=True で表示する）。
     表示すると、描くたびにウィンドウが前面に出て、利用者の作業からフォーカスを奪うため。
     隠しても、出力とプレビューの画像は変わらない（#43）。ダイアログは隠れずに表示される。
+
+    effect_items に効果の名前を渡すと、AviUtl2 が認識したその設定項目を読み、結果の effect_items に入れる。
+    AviUtl2 が知らない効果の名前なら、例外にする。
     """
     # AviUtl2 側は作業フォルダが違うので、渡すパスはすべて絶対パスにする。
     work_dir = work_dir.resolve()
     project_path = project_path.resolve()
     raw_paths = {frame: work_dir / f"frame_{frame:05d}.rgba" for frame in frames}
+    items_paths = {name: work_dir / f"items_{index:02d}.tsv" for index, name in enumerate(effect_items)}
     job_path = work_dir / "job.txt"
     result_path = Path(f"{job_path}.result")
     # 長すぎると、AviUtl2 が結果を書けずに終了し、原因の分からないエラーになる。起動する前に確かめる。
@@ -168,6 +176,8 @@ def render(
         f"timeout\t{round(plugin_timeout * 1000)}",
         f"project\t{project_path}",
     ]
+    # 設定項目は、プロジェクトを読み込んだ後（置いたスクリプトも読まれた後）に読む。
+    job_lines += [f"items\t{name}\t{path}" for name, path in items_paths.items()]
     if preview is None:
         job_lines += [f"render\t{frame}\t{path}" for frame, path in raw_paths.items()]
     else:
@@ -229,7 +239,7 @@ def render(
         raw_path.unlink()
     rendered_ms = parse_render_ms(log)
     render_ms = {frame: rendered_ms[frame] for frame in raw_paths if frame in rendered_ms}
-    result = RenderResult(images, log, image_paths, render_ms)
+    result = RenderResult(images, log, image_paths, render_ms, read_items_files(items_paths))
     unexpected = [
         line for line in result.log_errors if not any(ignored in line for ignored in ignore_log_errors)
     ]

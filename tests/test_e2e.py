@@ -10,6 +10,7 @@ from PIL import Image, ImageSequence
 from aviutl2_pyrrhulina import (
     AviUtl2Error,
     Effect,
+    EffectItem,
     InstallStep,
     Package,
     Project,
@@ -61,6 +62,29 @@ def test_param_check_can_be_turned_off(aviutl2: AviUtl2) -> None:
     result = aviutl2.render(_project("square", {"大きさ": "100.00"}), [0], check_params=False)
 
     assert result.log_lines("[SCRIPT] [square] size=50")
+
+
+def test_setting_items_recognized_by_aviutl2_are_read(aviutl2: AviUtl2) -> None:
+    result = aviutl2.render(_project("square", {"サイズ": "100.00"}), [0])
+
+    assert result.effect_items["square"] == (EffectItem("サイズ", "number"),)
+    # 本体の効果の項目も読める。
+    assert EffectItem("透明度", "number") in result.effect_items["標準描画"]
+
+
+def test_misspelled_param_of_builtin_effect_is_reported_after_rendering(aviutl2: AviUtl2) -> None:
+    # 本体の効果は起動する前には確かめられないが、描いた後に AviUtl2 が認識した項目で確かめる。
+    project = Project(
+        320, 240, [TimelineObject(0, 0, 9, [Effect("square"), Effect("標準描画", {"透明率": "50"})])]
+    )
+
+    with pytest.raises(ValueError, match="効果 標準描画 に、AviUtl2 が認識した項目「透明率」はありません"):
+        aviutl2.render(project, [0])
+
+
+def test_unknown_effect_name_is_reported(aviutl2: AviUtl2) -> None:
+    with pytest.raises(AviUtl2Error, match="effect not found"):
+        aviutl2.render(_project("squar"), [0])
 
 
 def test_frame_out_of_range_is_reported(aviutl2: AviUtl2) -> None:
