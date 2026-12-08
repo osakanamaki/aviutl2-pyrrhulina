@@ -123,9 +123,7 @@ def test_render_prepared_passes_everything_to_runner(tmp_path: Path, monkeypatch
     ]
 
 
-def test_fixture_passes_show_window_option_to_runner(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_fixture_passes_show_window_option_to_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # --aviutl2-show-window は、fixture の show_window として runner.render まで届く。
     shown = []
 
