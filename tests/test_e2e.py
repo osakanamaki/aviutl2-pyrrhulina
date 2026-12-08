@@ -231,7 +231,8 @@ def test_dialog_text_is_reported_without_waiting_for_time_limit(
 
     # どのファイルについてのダイアログかが分かる。
     assert "aviutl2_pyrrhulina.aux2" in str(error.value)
-    assert "時間切れ" not in str(error.value)
+    # 時間切れまで待たずに止めた（時間切れのエラー文が無い）。
+    assert "秒以内に終了しなかった" not in str(error.value)
     assert time.monotonic() - started < 30
 
 
