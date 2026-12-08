@@ -31,7 +31,14 @@ uv run task setup     # cloneした直後に1回（submodule の取得と依存�
 | `plugin/agent.cpp` | 検証用プラグイン。ジョブファイルの命令に従ってフレームを描画し（選択中のオブジェクトとしてのプレビュー描画を含む）、結果を書いてAviUtl2を閉じる |
 | `plugin/sdk/` | AviUtl2のプラグインSDK（submodule） |
 | `tests/` | テスト。`tests/scripts/` は検証用のスクリプト |
+| `tests/fake_aviutl2.py` | テスト用の AviUtl2 の偽物（標準ライブラリだけで書いたスクリプト）。`tests/fake_app.py` の `Scenario` で、描く色・ログ・ダイアログ・時間切れなどを決めます |
 | `docs/` | 利用者向けのドキュメント |
+
+## テスト用の AviUtl2 の偽物
+
+`uv run task test`（CI）では本物の AviUtl2 を起動できないので、`Environment.launch_command` で起動するものを偽物に差し替え、`runner.render()` を通しで動かします（`tests/test_fake_runner.py`）。偽物は、検証用プラグインとの約束（ジョブファイル、結果ファイル、RGBA、ログ、ダイアログ、設定項目の一覧）を真似ます。
+
+約束を変えたら、偽物も同じように直します。`uv run task test:e2e` の `test_fake_follows_the_same_contract_as_aviutl2` が、本物と偽物の結果の形（ファイル、画像の大きさ、ログの行など）を比べて、食い違いを見つけます。
 
 ## READMEの構成図
 

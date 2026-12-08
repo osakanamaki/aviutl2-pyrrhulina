@@ -29,10 +29,18 @@ class Environment:
     installed_files: tuple[InstalledFile, ...] = ()
     # 置いたスクリプト（Script フォルダの直下と一つ下のフォルダ）。項目名の確かめと読み込みの検査に使う。
     scripts: tuple[ScriptDefinition, ...] = ()
+    # aviutl2.exe の代わりに起動するコマンド（テスト用の AviUtl2 の偽物など、#42）。
+    # 空なら aviutl2.exe を起動する。起動するときは、この後ろにプロジェクトのパスが付く。
+    launch_command: tuple[str, ...] = ()
 
     @property
     def exe(self) -> Path:
         return self.root / "aviutl2.exe"
+
+    def command_line(self, project_path: Path) -> list[str]:
+        """project_path を開くために起動するコマンド。"""
+        command = list(self.launch_command) if self.launch_command else [str(self.exe)]
+        return [*command, str(project_path)]
 
     @property
     def data_dir(self) -> Path:

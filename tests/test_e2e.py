@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from fake_app import Scenario, fake_environment
 from PIL import Image, ImageSequence
 
 from aviutl2_pyrrhulina import (
@@ -15,11 +16,13 @@ from aviutl2_pyrrhulina import (
     Package,
     Project,
     TimelineObject,
+    add_preview_capture,
     compare_images,
     create_environment,
     make_thumbnail,
     render,
 )
+from aviutl2_pyrrhulina.effect_items import ITEM_KINDS
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.pytest_plugin import AviUtl2
 from aviutl2_pyrrhulina.runner import JOB_ENV_VAR, hidden_window_startupinfo
@@ -235,6 +238,62 @@ def test_thumbnail_command_reads_project_file(
     with Image.open(output) as saved:
         assert saved.size == (206, 206)
         assert saved.convert("RGBA").getpixel((0, 0)) == (0, 0, 0, 255)
+
+
+# 種別の名前から、検証用プラグインが書く番号へ。
+_KIND_NUMBERS = {kind: number for number, kind in ITEM_KINDS.items()}
+
+
+def _result_shape(work_dir: Path) -> list[tuple[str, int]]:
+    """結果ファイルの各行の、成否と項目の数。値（幅・項目の数など）は比べない。"""
+    lines = Path(f"{work_dir / 'job.txt'}.result").read_text(encoding="utf-8").splitlines()
+    return [(line.split("\t")[0], len(line.split("\t"))) for line in lines]
+
+
+@pytest.mark.aviutl2
+@pytest.mark.parametrize("preview", [False, True], ids=["output", "preview"])
+def test_fake_follows_the_same_contract_as_aviutl2(
+    aviutl2_environment: Environment, tmp_path: Path, preview: bool
+) -> None:
+    # CI で使う AviUtl2 の偽物（tests/fake_aviutl2.py）が、本物と同じ約束で動いているかを確かめる。
+    # 同じジョブを本物と偽物に渡し、結果ファイルの形と、Python 側で読み取れるものを比べる。
+    project = _project("square", {"サイズ": "100.00"})
+    preview_target = None
+    if preview:
+        project, preview_target = add_preview_capture(project, project.objects[0])
+    project_path = tmp_path / "project.aup2"
+    project.write(project_path)
+    effects = ["square", "標準描画"]
+    real = render(
+        aviutl2_environment,
+        project_path,
+        [0, 9],
+        tmp_path / "real",
+        preview=preview_target,
+        effect_items=effects,
+    )
+    items = {
+        name: [(item.name, _KIND_NUMBERS[item.kind]) for item in found]
+        for name, found in real.effect_items.items()
+    }
+    fake_env = fake_environment(tmp_path / "fake-app", Scenario(items=items))
+
+    fake = render(
+        fake_env, project_path, [0, 9], tmp_path / "fake", preview=preview_target, effect_items=effects
+    )
+
+    assert _result_shape(tmp_path / "fake") == _result_shape(tmp_path / "real")
+    assert {frame: image.size for frame, image in fake.images.items()} == {
+        frame: image.size for frame, image in real.images.items()
+    }
+    assert fake.images[0].mode == real.images[0].mode == "RGBA"
+    # 版と描画時間は、どちらのログからも読める。
+    assert real.app_version is not None and fake.app_version is not None
+    assert set(fake.render_ms) == set(real.render_ms) == {0, 9}
+    assert fake.effect_items == real.effect_items
+    # 検証用プラグインが命令をログに出す形も同じ。
+    assert fake.log_lines("[pyrrhulina] render\t") or fake.log_lines("[pyrrhulina] preview\t")
+    assert len(fake.log_lines("[pyrrhulina] ")) <= len(real.log_lines("[pyrrhulina] "))
 
 
 @pytest.mark.aviutl2
