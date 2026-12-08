@@ -4,9 +4,12 @@
 [![検証済みのAviUtl2](https://img.shields.io/badge/AviUtl2-2.1.20-blue)](https://spring-fragrance.mints.ne.jp/aviutl/)
 [![SDK](https://img.shields.io/badge/SDK-2026%2F11%2F28-blue)](https://github.com/aviutl2/aviutl2_sdk_mirror)
 
-pytestを用いてAviUtl2のスクリプトを実際に動かし、描画結果とログを検証するためのツールです。
+AviUtl2のスクリプトを実際に動かし、描画結果とログを確かめるためのツールです。使い方は2つあります。
 
-検証専用の環境を作成します。普段使っているAviUtl2の設定やプロジェクトには触れません。
+- **pytestで検査する**：テストを書いて、描画結果を基準画像と比べ、デグレを見つけます。
+- **AIに操作させる**：AI（MCPクライアント）が、スクリプトを描いて画像とログを見ながら、直す流れを自分で回します（[MCPサーバー](docs/mcp.md)）。
+
+どちらも検証専用の環境を作成します。普段使っているAviUtl2の設定やプロジェクトには触れません。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/osakanamaki/aviutl2-pyrrhulina/main/docs/images/overview-dark.svg">
@@ -25,12 +28,25 @@ pytestを用いてAviUtl2のスクリプトを実際に動かし、描画結果�
 | [証跡の一覧](docs/testing.md#描画結果を目で確かめる) | 描画結果・基準画像との差分・アニメーションを、ブラウザでまとめて確認できます |
 | [プラグインと配布物の検査](docs/package.md) | プラグインを置いて検査したり、配布物をカタログのインストール手順どおりに置いて検査したりします。カタログに登録するハッシュ値（XXH3_128）も出せます |
 | [動くサムネイル](docs/thumbnail.md) | 描画結果から、[AviUtl2 Catalog](https://github.com/Neosku/aviutl2-catalog) 用のアニメーションWebP/GIFを作ります |
+| [AIに操作させる](docs/mcp.md) | MCPサーバーとして、AIに描画・ログ・設定項目・基準画像との比較を使わせます。スクリプトを直すたびに起動し直すので、直したものがそのまま反映されます |
 
 使い方の細部（引数・fixture・作業フォルダ・困ったとき）は [リファレンス](docs/reference.md) にまとめています。
 
-## なぜpytestなのか
+## 2つの使い方
 
 ピルリナの目的は、スクリプトのロジック単体ではなく、**AviUtl2の中での動作**（描画結果とログ）を確かめることです。
+同じ仕組み（検証専用の環境、検証用プラグイン、ログの解析、画像の比較）を、2つの入り口から使えます。
+
+| | pytestで検査する | AIに操作させる（MCP） |
+|---|---|---|
+| 向いている場面 | 決まった確かめを繰り返す（デグレの検出、CI、リリース前） | スクリプトを書いている途中の試行錯誤 |
+| 書くもの | テストコードと基準画像 | MCPクライアントの設定（`.mcp.json` など） |
+| 結果の見方 | pytestの結果と証跡の一覧（`index.html`） | AIが画像とログを見て、次に直すところを決める |
+| 入れ方 | [インストール](#インストール) | [AIに操作させる](docs/mcp.md#入れ方)（追加の依存 `[mcp]`） |
+
+AIが試行錯誤で見つけた確かめ方は、pytestのテストとして残すと、以降は繰り返し検査できます。
+
+### なぜpytestなのか
 
 | やること | Python（pytest） | Lua（bustedなど） |
 |---|---|---|
@@ -42,6 +58,12 @@ pytestを用いてAviUtl2のスクリプトを実際に動かし、描画結果�
 
 - AviUtl2での動作確認では、Luaで書いても有利になる点がありません。
 - AviUtl2に依存しない計算などを細かく確かめたいときは、[busted](https://lunarmodules.github.io/busted/) などのLuaのテストツールと組み合わせてください。
+
+### ほかのAviUtl2用MCPサーバーとの違い
+
+AviUtl2を操作するMCPサーバーはほかにもあり、その多くは**起動中の普段のAviUtl2で動画を編集する**ためのものです。
+ピルリナのMCPサーバーは**スクリプトの確かめ**に絞っています。使い捨ての検証環境で起動し、スクリプトのエラーをログから拾い、選択中のオブジェクトとしても描けます。
+動画を編集したいときは、編集向けのMCPサーバーを使ってください。
 
 ## 前提
 
@@ -67,6 +89,8 @@ Gitで管理している場合は、作業フォルダを `.gitignore` に追加
 ```gitignore
 .aviutl2-pyrrhulina/
 ```
+
+AIに操作させる（MCPサーバー）ときの入れ方は、[AIに操作させる](docs/mcp.md#入れ方) を参照してください。
 
 AviUtl2は `C:\Program Files\AviUtl2` にあるものを使います。別の場所にあるときは、環境変数 `AVIUTL2_APP` か pytest の `--aviutl2-app=<フォルダ>`（`=` でつなげる）で指定します。
 
@@ -143,6 +167,7 @@ pytest --aviutl2-update-baselines
 | [テストの書き方](docs/testing.md) | プロジェクトの組み立て、ログの検査、スナップショット、証跡の一覧 |
 | [プラグインと配布物の検査](docs/package.md) | プラグインの配置、配布物をインストール手順どおりに置いた検査、XXH3_128 |
 | [動くサムネイル](docs/thumbnail.md) | カタログ用のアニメーションWebP/GIFの作り方 |
+| [AIに操作させる](docs/mcp.md) | MCPサーバーの入れ方（`.mcp.json` の例）、ツール、AviUtl2を更新したときの確かめ |
 | [リファレンス](docs/reference.md) | API・fixture・オプションの一覧、作業フォルダ、困ったとき |
 | [開発](docs/development.md) | このリポジトリ自体の開発・ビルド・リリース |
 
