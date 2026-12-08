@@ -1,0 +1,96 @@
+"""描画する前の準備（間違いの確かめとプロジェクトの書き出し）。pytest に依存しない。
+
+pytest の fixture（pytest_plugin.AviUtl2.render）も、pytest 以外の呼び出し元も、同じ確かめを通してから描く。
+準備（prepare_render）と描画（render_prepared）を分けているのは、呼び出し元が
+準備で止まったときと、描画を始めたときとで、別のことをできるようにするため
+（pytest の fixture は、描画を始めるときだけ前の証跡を消す）。
+"""
+
+import warnings
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from aviutl2_pyrrhulina.environment import Environment
+from aviutl2_pyrrhulina.project import PreviewTarget, Project, TimelineObject, add_preview_capture
+from aviutl2_pyrrhulina.runner import RenderResult, check_path_lengths, render, work_paths
+from aviutl2_pyrrhulina.script import unchecked_param_reasons, unknown_param_errors
+
+PROJECT_FILE_NAME = "project.aup2"
+
+
+@dataclass(frozen=True)
+class PreparedRender:
+    """prepare_render で書き出した、描画できる状態のプロジェクト。"""
+
+    # 実際に開くプロジェクト。selected を渡したときは、受け取り用のオブジェクトを足したもの。
+    project: Project
+    # project を書き出したファイル（work_dir / "project.aup2"）。
+    project_path: Path
+    frames: Sequence[int]
+    # プロジェクト・描画結果・ログを置くフォルダ。
+    work_dir: Path
+    # selected を渡したときだけ、プレビューとして描くための目印。
+    preview: PreviewTarget | None
+
+
+def prepare_render(
+    environment: Environment,
+    project: Project,
+    frames: Sequence[int],
+    work_dir: Path,
+    *,
+    selected: TimelineObject | None = None,
+    check_params: bool = True,
+    stacklevel: int = 1,
+) -> PreparedRender:
+    """AviUtl2 を起動する前に間違いを確かめ、project を work_dir / "project.aup2" に書き出す。
+
+    - 置いたスクリプトの効果に、設定行に無い項目名を渡すと ValueError にする。
+      AviUtl2 は知らない項目を無視して既定値で描くので、打ち間違いに気づけないため。
+      わざと知らない項目を渡すときは check_params=False にする。
+      確かめを省いた効果があれば、確かめが効いていないことに気づけるよう警告する。
+    - パスが Windows の上限を超えるなら、フォルダを作る前に AviUtl2Error にする。
+    - selected を渡すと、プレビューの描画結果を受け取るためのオブジェクトを足す（add_preview_capture）。
+
+    stacklevel は、警告が指す呼び出し元の深さ。1 なら prepare_render を呼んだ行を指す
+    （warnings.warn の stacklevel から、この関数の分を除いたもの）。
+    """
+    if check_params:
+        for reason in unchecked_param_reasons(project, environment.scripts):
+            warnings.warn(reason, stacklevel=stacklevel + 1)
+        errors = unknown_param_errors(project, environment.scripts)
+        if errors:
+            raise ValueError("\n".join(errors))
+    project_path = work_dir / PROJECT_FILE_NAME
+    # 作業フォルダはテスト名などから作るので、長い名前だとパスが Windows の上限を超える。
+    # フォルダを作る前に確かめ、超えるなら理由の分かるエラーにする。
+    check_path_lengths([project_path.resolve(), *work_paths(work_dir.resolve(), frames)])
+    work_dir.mkdir(parents=True, exist_ok=True)
+    preview = None
+    if selected is not None:
+        # 書き出すプロジェクトも、実際に開くもの（受け取り用のオブジェクトを足したもの）にする。
+        project, preview = add_preview_capture(project, selected)
+    project.write(project_path)
+    return PreparedRender(project, project_path, frames, work_dir, preview)
+
+
+def render_prepared(
+    environment: Environment,
+    prepared: PreparedRender,
+    *,
+    timeout: float = 60,
+    allow_log_errors: bool = False,
+    ignore_log_errors: Sequence[str] = (),
+) -> RenderResult:
+    """prepare_render で書き出したプロジェクトを開いて描画する。引数の意味は runner.render と同じ。"""
+    return render(
+        environment,
+        prepared.project_path,
+        prepared.frames,
+        prepared.work_dir,
+        timeout,
+        allow_log_errors,
+        ignore_log_errors,
+        prepared.preview,
+    )

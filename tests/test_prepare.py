@@ -1,0 +1,154 @@
+import warnings
+from pathlib import Path
+
+import pytest
+
+from aviutl2_pyrrhulina import (
+    AviUtl2Error,
+    Effect,
+    EvidenceRecord,
+    PreparedRender,
+    Project,
+    RenderResult,
+    TimelineObject,
+    prepare_render,
+    pytest_plugin,
+    render_prepared,
+)
+from aviutl2_pyrrhulina import prepare as prepare_module
+from aviutl2_pyrrhulina.environment import Environment
+from aviutl2_pyrrhulina.project import PREVIEW_CAPTURE_EFFECT
+from aviutl2_pyrrhulina.runner import MAX_PATH_LENGTH
+from aviutl2_pyrrhulina.script import parse_script
+
+# 項目名の確かめに使うスクリプト。
+SIZE_SCRIPT = parse_script("my-effect", Path("my-effect.obj2"), 1, ["--track@size:サイズ,0,100,50"])
+# 読み方の分からない設定行があるので、項目名の確かめを省くスクリプト。
+TODO_SCRIPT = parse_script(
+    "todo", Path("todo.obj2"), 1, ["--track@size:サイズ,0,100,50", "--TODO: あとで直す"]
+)
+
+
+def _environment(tmp_path: Path) -> Environment:
+    # 起動しないので、AviUtl2 は要らない。
+    return Environment(tmp_path / "no-such-app", scripts=(SIZE_SCRIPT, TODO_SCRIPT))
+
+
+def _project(*effects: Effect) -> Project:
+    return Project(320, 240, [TimelineObject(0, 0, 9, [*effects, Effect("標準描画")])])
+
+
+def test_project_is_written_into_work_dir(tmp_path: Path) -> None:
+    project = _project(Effect("my-effect", {"サイズ": "10"}))
+    work_dir = tmp_path / "work"
+
+    prepared = prepare_render(_environment(tmp_path), project, [0, 9], work_dir)
+
+    assert prepared == PreparedRender(project, work_dir / "project.aup2", [0, 9], work_dir, None)
+    assert prepared.project_path.read_text(encoding="utf-8") == project.to_text()
+
+
+def test_unknown_param_is_an_error_before_writing(tmp_path: Path) -> None:
+    project = _project(Effect("my-effect", {"サイス": "10"}))
+    work_dir = tmp_path / "work"
+
+    with pytest.raises(ValueError, match="サイス"):
+        prepare_render(_environment(tmp_path), project, [0], work_dir)
+
+    assert not work_dir.exists()
+
+
+def test_unknown_param_is_allowed_without_check(tmp_path: Path) -> None:
+    project = _project(Effect("my-effect", {"サイス": "10"}), Effect("todo", {"サイス": "10"}))
+
+    with warnings.catch_warnings():
+        # 確かめを省くので、確かめを省いた効果の警告も出さない。
+        warnings.simplefilter("error")
+        prepared = prepare_render(_environment(tmp_path), project, [0], tmp_path / "work", check_params=False)
+
+    assert prepared.project_path.exists()
+
+
+def test_skipped_check_warning_points_at_the_caller(tmp_path: Path) -> None:
+    project = _project(Effect("todo", {"サイズ ": "1"}))
+
+    with pytest.warns(UserWarning, match="--TODO: あとで直す") as record:
+        prepare_render(_environment(tmp_path), project, [0], tmp_path / "work")
+
+    assert [Path(warning.filename) for warning in record] == [Path(__file__)]
+
+
+def test_too_long_work_dir_is_an_error_before_creating_it(tmp_path: Path) -> None:
+    work_dir = tmp_path / ("d" * (MAX_PATH_LENGTH - len(str(tmp_path))))
+
+    with pytest.raises(AviUtl2Error, match="Windows の上限"):
+        prepare_render(_environment(tmp_path), _project(), [0], work_dir)
+
+    assert not work_dir.exists()
+
+
+def test_selected_adds_preview_capture_to_written_project(tmp_path: Path) -> None:
+    project = _project()
+    selected = project.objects[0]
+
+    prepared = prepare_render(_environment(tmp_path), project, [0], tmp_path / "work", selected=selected)
+
+    # 書き出すのは、受け取り用のオブジェクトを足したプロジェクト。
+    assert len(prepared.project.objects) == len(project.objects) + 2
+    assert prepared.preview is not None
+    assert prepared.preview.selected_layer == selected.layer
+    assert PREVIEW_CAPTURE_EFFECT in prepared.project_path.read_text(encoding="utf-8")
+
+
+def test_render_prepared_passes_everything_to_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    expected = RenderResult({}, "")
+
+    def fake_render(*args: object) -> RenderResult:
+        calls.append(args)
+        return expected
+
+    monkeypatch.setattr(prepare_module, "render", fake_render)
+    environment = _environment(tmp_path)
+    project = _project()
+    prepared = prepare_render(environment, project, [3], tmp_path / "work", selected=project.objects[0])
+
+    result = render_prepared(environment, prepared, timeout=5, allow_log_errors=True, ignore_log_errors=["x"])
+
+    assert result is expected
+    assert calls == [
+        (environment, prepared.project_path, [3], prepared.work_dir, 5, True, ["x"], prepared.preview)
+    ]
+
+
+def test_fixture_warning_points_at_the_test(tmp_path: Path) -> None:
+    # pytest の fixture から描いたときも、警告は利用者のテストの行を指す。
+    evidence_dir = tmp_path / "evidence"
+    aviutl2 = pytest_plugin.AviUtl2(
+        _environment(tmp_path),
+        evidence_dir,
+        False,
+        EvidenceRecord("test", evidence_dir),
+        tmp_path / "snapshot",
+    )
+    project = _project(Effect("todo", {"サイズ ": "1"}))
+
+    # 警告の後は、存在しない aviutl2.exe を起動しようとして失敗する。
+    with pytest.warns(UserWarning, match="--TODO: あとで直す") as record, pytest.raises(FileNotFoundError):
+        aviutl2.render(project, [0])
+
+    assert [Path(warning.filename) for warning in record] == [Path(__file__)]
+
+
+def test_fixture_keeps_previous_evidence_when_preparation_fails(tmp_path: Path) -> None:
+    evidence_dir = tmp_path / "evidence"
+    record = EvidenceRecord("test", evidence_dir, frames={0: evidence_dir / "frame_00000.png"})
+    aviutl2 = pytest_plugin.AviUtl2(
+        _environment(tmp_path), evidence_dir, False, record, tmp_path / "snapshot"
+    )
+
+    with pytest.raises(ValueError, match="サイス"):
+        aviutl2.render(_project(Effect("my-effect", {"サイス": "10"})), [0])
+
+    # 描画を始める前に止まったので、前の描画結果を一覧に残す。
+    assert record.frames == {0: evidence_dir / "frame_00000.png"}
