@@ -17,6 +17,7 @@ from aviutl2_pyrrhulina.package import (
     install_package,
     load_install_steps,
 )
+from aviutl2_pyrrhulina.prepare import PreparedRender, prepare_render, render_prepared
 from aviutl2_pyrrhulina.project import (
     Effect,
     PreviewTarget,
@@ -49,6 +50,7 @@ __all__ = [
     "LuaUnavailableError",
     "Package",
     "PackageError",
+    "PreparedRender",
     "PreviewTarget",
     "Project",
     "RenderResult",
@@ -67,8 +69,10 @@ __all__ = [
     "install_package",
     "load_install_steps",
     "make_thumbnail",
+    "prepare_render",
     "read_scripts",
     "render",
+    "render_prepared",
     "unchecked_param_reasons",
     "unknown_param_errors",
     "write_report",
