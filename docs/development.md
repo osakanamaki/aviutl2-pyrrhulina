@@ -83,6 +83,6 @@ SDKが変わらなくても、本体の挙動（ログの形式・ini・描画�
 
 - `plugin/agent.cpp` の `kRequiredVersion` が返す値です。本体が満たさないと、AviUtl2がプラグインを読み込みません。
 - 本体のバージョン番号は `obj.getinfo("version")` と同じ形式で、2.1.17 は `2011700` です（実測）。
-- 本体が満たさないとき、AviUtl2は「version not supported」のダイアログを出して止まります。ピルリナは時間切れで止め、ログからこれを見つけて「AviUtl2 本体が古い」と報告します。
+- 本体が満たさないとき、AviUtl2は「version not supported」のダイアログを出して止まります。ピルリナはダイアログを見つけて止め（`src/aviutl2_pyrrhulina/dialog.py`）、その文言かログからこれを見つけて「AviUtl2 本体が古い」と報告します。
 - 上げるときは、`src/aviutl2_pyrrhulina/runner.py` の `MINIMUM_AVIUTL2_VERSION` とREADMEの「前提」も合わせます（`tests/test_runner.py` が食い違いを見つけます）。
 - 起動した本体のバージョン番号は、AviUtl2のログ（証跡の `aviutl2.log`）に `host version 2011700` の形で出ます。

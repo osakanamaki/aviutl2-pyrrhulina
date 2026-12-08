@@ -4,12 +4,14 @@ import os
 import re
 import struct
 import subprocess
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
 
+from aviutl2_pyrrhulina.dialog import Dialog, find_dialogs
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.project import PreviewTarget
 
@@ -21,7 +23,7 @@ _PLUGIN_MARGIN_SECONDS = 5
 
 # 検証用プラグインが求める一番古い本体（plugin/agent.cpp の kRequiredVersion と合わせる）。
 MINIMUM_AVIUTL2_VERSION = "2.1.17"
-# 本体が RequiredVersion を満たさないとき、AviUtl2 がログに出す文言。
+# 本体が RequiredVersion を満たさないとき、AviUtl2 がログとダイアログに出す文言。
 _VERSION_NOT_SUPPORTED = "version not supported"
 # 検証用プラグインが結果ファイルを書けなかったとき、ログに出す文言（cannot write / cannot rename）。
 _RESULT_NOT_WRITTEN = "result file ("
@@ -39,6 +41,12 @@ _APPLICATION_START = re.compile(r"Application Start: AviUtl ExEdit2 (.+?)\s*$", 
 # Windows のパスの長さの上限（MAX_PATH の 260 から、終端の NUL を除いたもの）。
 # AviUtl2 も検証用プラグインも、これより長いパスのファイルを書けない。
 MAX_PATH_LENGTH = 259
+
+# AviUtl2 が終わったか、ダイアログを出したかを、この間隔で確かめる。
+_POLL_SECONDS = 0.2
+# ダイアログがこれだけ出たままなら、閉じられるのを待たずに止める。
+# 検証用の起動では誰もダイアログを閉じないので、制限時間まで待っても結果は変わらない。
+DIALOG_GRACE_SECONDS = 2.0
 
 # ShowWindow の SW_HIDE。subprocess には定数が無いので、Win32 の値をそのまま書く。
 _SW_HIDE = 0
@@ -176,13 +184,7 @@ def render(
         env={**os.environ, JOB_ENV_VAR: str(job_path)},
         startupinfo=None if show_window else hidden_window_startupinfo(),
     )
-    try:
-        process.wait(timeout)
-        timed_out = False
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-        timed_out = True
+    timed_out, dialog = wait_for_exit(process, timeout)
 
     # AviUtl2 のログは Shift_JIS で書かれる。
     new_logs = sorted(set(environment.log_dir.glob("*.log")) - logs_before)
@@ -195,14 +197,18 @@ def render(
     errors = []
     if result_path.exists():
         errors = _result_errors(job_lines, result_path.read_text(encoding="utf-8"))
-    elif not timed_out:
+    elif not timed_out and dialog is None:
         errors = ["AviUtl2 が結果を書かずに終了しました（異常終了の可能性）"]
         # 結果ファイルを書けなかったときは、検証用プラグインがその理由をログに残している。
         errors += [line for line in log.splitlines() if _RESULT_NOT_WRITTEN in line]
     if timed_out:
         errors.append(f"AviUtl2 が {timeout} 秒以内に終了しなかったので、強制終了しました")
-    if _VERSION_NOT_SUPPORTED in log:
-        # 本体が古いと、AviUtl2 はダイアログを出して止まり、時間切れになる。原因が分かるよう先頭に出す。
+        if dialog is not None:
+            errors.append("そのとき表示されていたダイアログ:\n" + dialog.describe())
+    elif dialog is not None:
+        errors.append("AviUtl2 がダイアログを出して止まったので、強制終了しました:\n" + dialog.describe())
+    if _VERSION_NOT_SUPPORTED in log or (dialog is not None and dialog.contains(_VERSION_NOT_SUPPORTED)):
+        # 本体が古いと、AviUtl2 はダイアログを出して止まる。原因が分かるよう先頭に出す。
         errors.insert(
             0,
             "AviUtl2 本体が古いため、検証用プラグインが読み込まれませんでした。"
@@ -230,6 +236,38 @@ def render(
     if unexpected and not allow_log_errors:
         raise AviUtl2Error("\n".join(["ログにエラーがあります:", *unexpected, f"ログ: {log_path}"]))
     return result
+
+
+def wait_for_exit(process: subprocess.Popen, timeout: float) -> tuple[bool, Dialog | None]:
+    """process が終わるのを待つ。戻り値は（時間切れになったか、止めたときに出ていたダイアログ）。
+
+    ダイアログが DIALOG_GRACE_SECONDS 出たままなら、制限時間を待たずに止める。
+    時間切れか、ダイアログで止めたときは、process を強制終了してから返す。
+    """
+    deadline = time.monotonic() + timeout
+    # ダイアログのハンドルと、最初に見つけた時刻。
+    first_seen: dict[int, float] = {}
+    while True:
+        try:
+            process.wait(_POLL_SECONDS)
+            return False, None
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        dialogs = find_dialogs(process.pid)
+        first_seen = {dialog.handle: first_seen.get(dialog.handle, now) for dialog in dialogs}
+        for dialog in dialogs:
+            if now - first_seen[dialog.handle] >= DIALOG_GRACE_SECONDS:
+                _kill(process)
+                return False, dialog
+        if now >= deadline:
+            _kill(process)
+            return True, dialogs[0] if dialogs else None
+
+
+def _kill(process: subprocess.Popen) -> None:
+    process.kill()
+    process.wait()
 
 
 def hidden_window_startupinfo() -> subprocess.STARTUPINFO:
