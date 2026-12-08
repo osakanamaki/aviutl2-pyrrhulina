@@ -167,7 +167,7 @@ pytest --aviutl2-update-baselines
 | [テストの書き方](docs/testing.md) | プロジェクトの組み立て、ログの検査、スナップショット、証跡の一覧 |
 | [プラグインと配布物の検査](docs/package.md) | プラグインの配置、配布物をインストール手順どおりに置いた検査、XXH3_128 |
 | [動くサムネイル](docs/thumbnail.md) | カタログ用のアニメーションWebP/GIFの作り方 |
-| [AIに操作させる](docs/mcp.md) | MCPサーバーの入れ方（`.mcp.json` の例）、ツール、AviUtl2を更新したときの確かめ |
+| [AIに操作させる](docs/mcp.md) | MCPサーバーの入れ方（`.mcp.json` の例）、ツール、Claude Code 用の skill、AviUtl2を更新したときの確かめ |
 | [リファレンス](docs/reference.md) | API・fixture・オプションの一覧、作業フォルダ、困ったとき |
 | [開発](docs/development.md) | このリポジトリ自体の開発・ビルド・リリース |
 
