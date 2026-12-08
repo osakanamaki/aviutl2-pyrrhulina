@@ -1,5 +1,6 @@
 import os
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 
@@ -210,6 +211,29 @@ def test_thumbnail_command_reads_project_file(
     with Image.open(output) as saved:
         assert saved.size == (206, 206)
         assert saved.convert("RGBA").getpixel((0, 0)) == (0, 0, 0, 255)
+
+
+@pytest.mark.aviutl2
+def test_dialog_text_is_reported_without_waiting_for_time_limit(
+    tmp_path: Path, pytestconfig: pytest.Config
+) -> None:
+    app_dir = Path(pytestconfig.getoption("--aviutl2-app"))
+    # 共有の検証用環境を壊さないよう、別の場所に作る。
+    environment = create_environment(tmp_path / "env" / "app", app_dir, {})
+    # 信頼済みの登録を消すと、起動時に確認のダイアログが出て止まる。
+    (environment.data_dir / "module.ini").write_text("", encoding="utf-8")
+    project_path = tmp_path / "project.aup2"
+    Project(320, 240, [TimelineObject(0, 0, 9, [Effect("図形"), Effect("標準描画")])]).write(project_path)
+    started = time.monotonic()
+
+    with pytest.raises(AviUtl2Error, match="ダイアログを出して止まった") as error:
+        render(environment, project_path, [0], tmp_path / "out", timeout=60)
+
+    # どのファイルについてのダイアログかが分かる。
+    assert "aviutl2_pyrrhulina.aux2" in str(error.value)
+    # 時間切れまで待たずに止めた（時間切れのエラー文が無い）。
+    assert "秒以内に終了しなかった" not in str(error.value)
+    assert time.monotonic() - started < 30
 
 
 @pytest.mark.aviutl2
