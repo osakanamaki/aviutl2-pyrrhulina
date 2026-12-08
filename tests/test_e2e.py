@@ -20,7 +20,7 @@ from aviutl2_pyrrhulina import (
 )
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.pytest_plugin import AviUtl2
-from aviutl2_pyrrhulina.runner import JOB_ENV_VAR
+from aviutl2_pyrrhulina.runner import JOB_ENV_VAR, hidden_window_startupinfo
 from aviutl2_pyrrhulina.thumbnail import main as thumbnail_main
 
 BASELINES = Path(__file__).parent / "baselines"
@@ -133,6 +133,8 @@ def test_plugin_reports_exception_instead_of_crashing(
         [str(aviutl2_environment.exe), str(project_path)],
         cwd=aviutl2_environment.root,
         env={**os.environ, JOB_ENV_VAR: str(job_path)},
+        # render() と同じく、ウィンドウを隠して起動する（テストの間にフォーカスを奪わないため）。
+        startupinfo=hidden_window_startupinfo(),
         timeout=60,
     )
 

@@ -82,8 +82,12 @@ def render_prepared(
     timeout: float = 60,
     allow_log_errors: bool = False,
     ignore_log_errors: Sequence[str] = (),
+    show_window: bool = False,
 ) -> RenderResult:
-    """prepare_render で書き出したプロジェクトを開いて描画する。引数の意味は runner.render と同じ。"""
+    """prepare_render で書き出したプロジェクトを開いて描画する。引数の意味は runner.render と同じ。
+
+    AviUtl2 のウィンドウは、既定では表示しない（show_window=True で表示する）。
+    """
     return render(
         environment,
         prepared.project_path,
@@ -93,4 +97,5 @@ def render_prepared(
         allow_log_errors,
         ignore_log_errors,
         prepared.preview,
+        show_window,
     )

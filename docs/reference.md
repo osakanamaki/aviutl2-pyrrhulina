@@ -16,6 +16,7 @@
 |---|---|
 | `--aviutl2-app=<フォルダ>` | 複製元のAviUtl2のフォルダ。既定は環境変数 `AVIUTL2_APP`、無ければ `C:\Program Files\AviUtl2`。値は `=` でつなげて渡します（[理由](#rootdir-が-aviutl2-のフォルダになっています)） |
 | `--aviutl2-update-baselines` | 比較せずに、今回の描画結果で基準画像を書き換える |
+| `--aviutl2-show-window` | AviUtl2のウィンドウを表示して描く。既定は隠して描き、作業中のウィンドウからフォーカスを奪わない。描いている様子を見たいときに使う（隠しても描画結果は変わらない） |
 | `--aviutl2-skip-script-check` | 置いたスクリプトを、起動する前にAviUtl2のLuaで読み込んで確かめるのを省く（[説明](testing.md#読み込めないスクリプト起動する前に確かめる)） |
 | `-n <数>` | pytest-xdist を入れると、並列に実行できる（[説明](testing.md#並列に実行する-n)） |
 
@@ -134,11 +135,10 @@ prepared = prepare_render(environment, project, [0, 9], work_dir)
 result = render_prepared(environment, prepared)
 ```
 
-AviUtl2 のウィンドウは表示せずに起動します。描いている様子を見たいときは `render(..., show_window=True)` にします。隠しても、出力とプレビューの画像は変わりません。
 | 関数 | 引数 |
 |---|---|
 | `prepare_render(environment, project, frames, work_dir, *, selected=None, check_params=True, stacklevel=1)` | `selected`・`check_params` は `aviutl2.render` と同じ。`stacklevel` は項目名の確かめを省いたときの警告が指す呼び出し元の深さで、1 なら `prepare_render` を呼んだ行 |
-| `render_prepared(environment, prepared, *, timeout=60, allow_log_errors=False, ignore_log_errors=())` | `aviutl2.render` と同じ |
+| `render_prepared(environment, prepared, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), show_window=False)` | `show_window` 以外は `aviutl2.render` と同じ。`show_window=True` でAviUtl2のウィンドウを表示して描く（既定は隠す。pytestでは `--aviutl2-show-window`） |
 
 `prepare_render` は `PreparedRender` を返します。`project` は実際に開くプロジェクト（`selected` を渡したときは受け取り用のオブジェクトを足したもの）、`project_path` は書き出したファイルです。
 

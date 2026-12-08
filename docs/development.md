@@ -18,7 +18,8 @@ uv run task setup     # cloneした直後に1回（submodule の取得と依存�
 |---|---|
 | `uv run task check` | 静的検査（ruff format / ruff check / ty） |
 | `uv run task test` | AviUtl2を起動しないテスト |
-| `uv run task test:e2e` | AviUtl2を起動するテスト（先に `build` を実行します） |
+| `uv run task test:e2e` | AviUtl2を起動するテスト（先に `build` を実行します）。AviUtl2のウィンドウは隠して描きます |
+| `uv run task test:e2e:show` | `test:e2e` と同じテストを、AviUtl2のウィンドウを表示して実行する。描いている様子を見たいときに使います。`-- -k <名前>` で絞れます |
 | `uv run task build` | 検証用プラグイン（`src/aviutl2_pyrrhulina/_bin/aviutl2_pyrrhulina.aux2`）をビルドする |
 | `uv run task clean` | 作業フォルダ `.aviutl2-pyrrhulina/` を消す |
 

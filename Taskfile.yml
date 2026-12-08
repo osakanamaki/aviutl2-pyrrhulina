@@ -47,3 +47,9 @@ tasks:
     deps: [build, clean]
     cmds:
       - uv run pytest -m aviutl2
+
+  test:e2e:show:
+    desc: AviUtl2を起動するテストを、AviUtl2のウィンドウを表示して実行する（描いている様子を見るとき）
+    deps: [build, clean]
+    cmds:
+      - uv run pytest -m aviutl2 --aviutl2-show-window {{.CLI_ARGS}}

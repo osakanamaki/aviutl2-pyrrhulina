@@ -113,12 +113,40 @@ def test_render_prepared_passes_everything_to_runner(tmp_path: Path, monkeypatch
     project = _project()
     prepared = prepare_render(environment, project, [3], tmp_path / "work", selected=project.objects[0])
 
-    result = render_prepared(environment, prepared, timeout=5, allow_log_errors=True, ignore_log_errors=["x"])
+    result = render_prepared(
+        environment, prepared, timeout=5, allow_log_errors=True, ignore_log_errors=["x"], show_window=True
+    )
 
     assert result is expected
     assert calls == [
-        (environment, prepared.project_path, [3], prepared.work_dir, 5, True, ["x"], prepared.preview)
+        (environment, prepared.project_path, [3], prepared.work_dir, 5, True, ["x"], prepared.preview, True)
     ]
+
+
+def test_fixture_passes_show_window_option_to_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # --aviutl2-show-window は、fixture の show_window として runner.render まで届く。
+    shown = []
+
+    def fake_render(*args: object) -> RenderResult:
+        shown.append(args[-1])
+        return RenderResult({}, "")
+
+    monkeypatch.setattr(prepare_module, "render", fake_render)
+    evidence_dir = tmp_path / "evidence"
+    for show_window in (False, True):
+        aviutl2 = pytest_plugin.AviUtl2(
+            _environment(tmp_path),
+            evidence_dir,
+            False,
+            EvidenceRecord("test", evidence_dir),
+            tmp_path / "snapshot",
+            show_window=show_window,
+        )
+        aviutl2.render(_project(), [0])
+
+    assert shown == [False, True]
 
 
 def test_fixture_warning_points_at_the_test(tmp_path: Path) -> None:
