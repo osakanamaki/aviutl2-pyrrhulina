@@ -26,9 +26,9 @@ from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_frames_animation, write_report
 from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
 from aviutl2_pyrrhulina.package import Package
-from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, add_preview_capture, cases_project
-from aviutl2_pyrrhulina.runner import CaseResult, RenderResult, check_path_lengths, render, work_paths
-from aviutl2_pyrrhulina.script import unchecked_param_reasons, unknown_param_errors
+from aviutl2_pyrrhulina.prepare import prepare_render, render_prepared
+from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, cases_project
+from aviutl2_pyrrhulina.runner import CaseResult, RenderResult
 
 _WORK_DIR_NAME = ".aviutl2-pyrrhulina"
 _REPORT_NAME = "index.html"
@@ -276,38 +276,30 @@ class AviUtl2:
         AviUtl2 は知らない項目を無視して既定値で描くので、打ち間違いに気づけないため。
         わざと知らない項目を渡すときは check_params=False にする。
         """
-        if check_params:
-            # 確かめを省いた効果は、確かめが効いていないことに気づけるよう警告する。
-            for reason in unchecked_param_reasons(project, self.environment.scripts):
-                warnings.warn(reason, stacklevel=2)
-            errors = unknown_param_errors(project, self.environment.scripts)
-            if errors:
-                raise ValueError("\n".join(errors))
-        project_path = self.evidence_dir / "project.aup2"
-        # 証跡のフォルダはテスト名から作るので、長いテスト名だとパスが Windows の上限を超える。
-        # フォルダを作る前に確かめ、超えるなら理由の分かるエラーにする。
-        check_path_lengths([project_path.resolve(), *work_paths(self.evidence_dir.resolve(), frames)])
-        self.evidence_dir.mkdir(parents=True, exist_ok=True)
-        preview = None
-        if selected is not None:
-            # 証跡のプロジェクトも、実際に開いたもの（受け取り用のオブジェクトを足したもの）を残す。
-            project, preview = add_preview_capture(project, selected)
-        project.write(project_path)
+        # 証跡のフォルダに、実際に開いたプロジェクト（selected のときは受け取り用のオブジェクトを
+        # 足したもの）を残す。stacklevel=2 で、警告がこの render を呼んだ利用者のテストの行を指すようにする。
+        prepared = prepare_render(
+            self.environment,
+            project,
+            frames,
+            self.evidence_dir,
+            selected=selected,
+            check_params=check_params,
+            stacklevel=2,
+        )
+        # 準備で止まったとき（上で例外になったとき）は、前の描画結果を一覧に残したままにする。
         # 1 つのテストで複数回描画したときは、最後の描画結果だけを一覧に載せる。
         self.record.frames = {}
         self.record.animation_path = None
         self.record.render_ms = {}
         self.record.frame_labels = {}
         self.record.app_version = None
-        result = render(
+        result = render_prepared(
             self.environment,
-            project_path,
-            frames,
-            self.evidence_dir,
-            timeout,
-            allow_log_errors,
-            ignore_log_errors,
-            preview,
+            prepared,
+            timeout=timeout,
+            allow_log_errors=allow_log_errors,
+            ignore_log_errors=ignore_log_errors,
         )
         self.record.frames = dict(result.image_paths)
         self.record.render_ms = dict(result.render_ms)
@@ -315,7 +307,9 @@ class AviUtl2:
         if len(result.images) >= 2:
             # 動きのある絵柄は、静止画を並べるより動かしたほうが確かめやすい。
             self.record.animation_path = write_frames_animation(
-                result.images, Fraction(project.rate, project.scale), self.evidence_dir / "frames.webp"
+                result.images,
+                Fraction(prepared.project.rate, prepared.project.scale),
+                self.evidence_dir / "frames.webp",
             )
         return result
 

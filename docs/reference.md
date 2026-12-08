@@ -111,37 +111,44 @@ Luaの状態（グローバル変数や `package.loaded`）はケースをまた
 | `AviUtl2Error` | 描画できなかったとき（時間切れ、フレームが範囲外、ログにエラーがある、など） |
 | `ImageMismatch` | 基準画像が無い、または一致しないとき（`AssertionError` の一種） |
 | `ScriptLoadError` | 置いたスクリプトを、AviUtl2の Lua で読み込めないとき（構文エラー、`local` の上限など）。AviUtl2を起動する前に起きる |
-| `ValueError` | 置いたスクリプトの効果に、設定行に無い項目名を渡したとき（`render` の `check_params`） |
+| `ValueError` | 置いたスクリプトの効果に、設定行に無い項目名を渡したとき（`render`・`prepare_render` の `check_params`） |
 | `PackageError` | 配布物をインストール手順どおりに置けないとき |
 
 ## pytest を使わずに使う
 
-`create_environment` と `render` は、pytestを使わずに呼べます。
+`create_environment` と `prepare_render`・`render_prepared` は、pytestを使わずに呼べます。
+`prepare_render` は、`aviutl2.render` と同じ確かめ（項目名・パスの長さ）をしてから、プロジェクトを作業フォルダの `project.aup2` に書き出します。`render_prepared` はそれを開いて描画します。
 
 ```python
 from pathlib import Path
 
-from aviutl2_pyrrhulina import create_environment, render
+from aviutl2_pyrrhulina import create_environment, prepare_render, render_prepared
 
 environment = create_environment(
     Path(".aviutl2-pyrrhulina/app"),  # 検証用の環境を作るフォルダ
     Path(r"C:\Program Files\AviUtl2"),  # 複製元の AviUtl2
     {"my-script-dev": Path("script")},  # Script フォルダの下に置くもの
 )
-work_dir = Path("work")  # プロジェクト・描画結果・ログを置くフォルダ
-work_dir.mkdir(exist_ok=True)
-project.write(work_dir / "project.aup2")
-result = render(environment, work_dir / "project.aup2", [0, 9], work_dir)
+work_dir = Path("work")  # プロジェクト・描画結果・ログを置くフォルダ（無ければ作る）
+prepared = prepare_render(environment, project, [0, 9], work_dir)
+result = render_prepared(environment, prepared)
 ```
+
+| 関数 | 引数 |
+|---|---|
+| `prepare_render(environment, project, frames, work_dir, *, selected=None, check_params=True, stacklevel=1)` | `selected`・`check_params` は `aviutl2.render` と同じ。`stacklevel` は項目名の確かめを省いたときの警告が指す呼び出し元の深さで、1 なら `prepare_render` を呼んだ行 |
+| `render_prepared(environment, prepared, *, timeout=60, allow_log_errors=False, ignore_log_errors=())` | `aviutl2.render` と同じ |
+
+`prepare_render` は `PreparedRender` を返します。`project` は実際に開くプロジェクト（`selected` を渡したときは受け取り用のオブジェクトを足したもの）、`project_path` は書き出したファイルです。
 
 基準画像との比較は `compare_images`（比較結果を返す）と `assert_images_match`（一致しないと例外）で行えます。`app_version` に描画したAviUtl2の版（`result.app_version`）を渡すと、基準画像を書くときに記録し、一致しないときに版の違いを知らせます。
 
 ケースを並べたプロジェクトは `cases_project(cases, width, height)` で作れます。
 
-選択中のオブジェクトとして描画するときは、`add_preview_capture` で受け取り用のオブジェクトを足し、返ってきた `PreviewTarget` を `render` の `preview` に渡します。
+確かめを通さずに描くときは、`render(environment, project_path, frames, work_dir)` に書き出したプロジェクトを渡します。選択中のオブジェクトとして描画するときは、`add_preview_capture` で受け取り用のオブジェクトを足し、返ってきた `PreviewTarget` を `render` の `preview` に渡します（`prepare_render` の `selected` は、これをまとめて行います）。
 
 ```python
-from aviutl2_pyrrhulina import add_preview_capture
+from aviutl2_pyrrhulina import add_preview_capture, render
 
 captured, target = add_preview_capture(project, guide)  # guide は project.objects の 1 つ
 captured.write(work_dir / "project.aup2")
