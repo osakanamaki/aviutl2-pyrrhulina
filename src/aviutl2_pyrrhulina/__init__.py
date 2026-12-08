@@ -18,7 +18,7 @@ from aviutl2_pyrrhulina.package import (
     install_package,
     load_install_steps,
 )
-from aviutl2_pyrrhulina.prepare import PreparedRender, prepare_render, render_prepared
+from aviutl2_pyrrhulina.prepare import PreparedRender, check_rendered_params, prepare_render, render_prepared
 from aviutl2_pyrrhulina.project import (
     Effect,
     PreviewTarget,
@@ -64,6 +64,7 @@ __all__ = [
     "add_preview_capture",
     "assert_images_match",
     "cases_project",
+    "check_rendered_params",
     "check_scripts",
     "compare_images",
     "create_environment",

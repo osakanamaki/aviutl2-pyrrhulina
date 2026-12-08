@@ -18,10 +18,13 @@ from aviutl2_pyrrhulina import (
     Project,
     TimelineObject,
     add_preview_capture,
+    check_rendered_params,
     prepare_render,
     render,
     render_prepared,
 )
+from aviutl2_pyrrhulina.evidence import EvidenceRecord
+from aviutl2_pyrrhulina.pytest_plugin import AviUtl2
 from aviutl2_pyrrhulina.runner import DIALOG_GRACE_SECONDS
 
 _PROJECT = Project(
@@ -89,6 +92,34 @@ def test_param_unknown_to_aviutl2_is_reported_by_render_prepared(tmp_path: Path)
 
     with pytest.raises(ValueError, match="効果 square に、AviUtl2 が認識した項目「大きさ」はありません"):
         render_prepared(environment, prepared)
+
+
+def test_check_after_rendering_can_be_called_separately(tmp_path: Path) -> None:
+    environment = fake_environment(tmp_path / "app", _SIZE_ONLY)
+    prepared = prepare_render(environment, _TYPO, [0], tmp_path / "work")
+
+    result = render_prepared(environment, prepared, check_after_render=False)
+
+    assert result.images[0].size == (320, 240)
+    with pytest.raises(ValueError, match="AviUtl2 が認識した項目「大きさ」はありません"):
+        check_rendered_params(prepared, result)
+
+
+def test_fixture_keeps_rendered_images_as_evidence_when_check_after_rendering_fails(tmp_path: Path) -> None:
+    # 確かめで止まっても、何が描かれたかを証跡で見られるようにする（#49 のレビュー）。
+    evidence_dir = tmp_path / "evidence"
+    record = EvidenceRecord("test_x", evidence_dir)
+    aviutl2 = AviUtl2(
+        fake_environment(tmp_path / "app", _SIZE_ONLY), evidence_dir, False, record, tmp_path / "baselines"
+    )
+
+    with pytest.raises(ValueError, match="AviUtl2 が認識した項目「大きさ」はありません"):
+        aviutl2.render(_TYPO, [0, 9])
+
+    assert set(record.frames) == {0, 9}
+    assert record.frames[0].exists()
+    assert record.app_version == "2.1.20 (2012000)"
+    assert record.animation_path is not None
 
 
 def test_check_after_rendering_is_skipped_when_check_params_is_off(tmp_path: Path) -> None:

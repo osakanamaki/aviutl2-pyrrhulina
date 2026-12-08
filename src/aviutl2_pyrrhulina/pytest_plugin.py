@@ -26,7 +26,7 @@ from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_
 from aviutl2_pyrrhulina.evidence import EvidenceRecord, write_frames_animation, write_report
 from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
 from aviutl2_pyrrhulina.package import Package
-from aviutl2_pyrrhulina.prepare import prepare_render, render_prepared
+from aviutl2_pyrrhulina.prepare import check_rendered_params, prepare_render, render_prepared
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject, cases_project
 from aviutl2_pyrrhulina.runner import CaseResult, RenderResult
 
@@ -308,6 +308,7 @@ class AviUtl2:
             allow_log_errors=allow_log_errors,
             ignore_log_errors=ignore_log_errors,
             show_window=self.show_window,
+            check_after_render=False,
         )
         self.record.frames = dict(result.image_paths)
         self.record.render_ms = dict(result.render_ms)
@@ -319,6 +320,8 @@ class AviUtl2:
                 Fraction(prepared.project.rate, prepared.project.scale),
                 self.evidence_dir / "frames.webp",
             )
+        # 描いた画像を証跡に残してから、項目名を確かめ直す。確かめで止まっても、何が描かれたかを見られる。
+        check_rendered_params(prepared, result)
         return result
 
     def render_cases(

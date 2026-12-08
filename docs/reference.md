@@ -141,7 +141,8 @@ result = render_prepared(environment, prepared)
 | 関数 | 引数 |
 |---|---|
 | `prepare_render(environment, project, frames, work_dir, *, selected=None, check_params=True, stacklevel=1)` | `selected`・`check_params` は `aviutl2.render` と同じ。`stacklevel` は項目名の確かめを省いたときの警告が指す呼び出し元の深さで、1 なら `prepare_render` を呼んだ行 |
-| `render_prepared(environment, prepared, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), show_window=False)` | `show_window` 以外は `aviutl2.render` と同じ。`show_window=True` でAviUtl2のウィンドウを表示して描く（既定は隠す。pytestでは `--aviutl2-show-window`） |
+| `render_prepared(environment, prepared, *, timeout=60, allow_log_errors=False, ignore_log_errors=(), show_window=False, check_after_render=True)` | `show_window` と `check_after_render` 以外は `aviutl2.render` と同じ。`show_window=True` でAviUtl2のウィンドウを表示して描く（既定は隠す。pytestでは `--aviutl2-show-window`）。`check_after_render=False` にすると描いた後の項目名の確かめをせず、結果を返す（結果を残してから `check_rendered_params` で確かめるときに使う） |
+| `check_rendered_params(prepared, result)` | 描いた後に AviUtl2 から読んだ設定項目で、項目名を確かめ直す。認識されていない項目名があれば `ValueError`。`aviutl2.render` は、描いた画像を証跡に残してからこれを呼ぶ |
 
 `prepare_render` は `PreparedRender` を返します。`project` は実際に開くプロジェクト（`selected` を渡したときは受け取り用のオブジェクトを足したもの）、`project_path` は書き出したファイルです。
 
