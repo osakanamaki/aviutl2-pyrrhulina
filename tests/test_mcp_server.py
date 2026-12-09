@@ -7,6 +7,9 @@ import asyncio
 import base64
 import io
 import json
+import os
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -364,6 +367,65 @@ def test_parse_scripts(tmp_path: Path) -> None:
 def test_main_stops_when_aviutl2_is_missing(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match=r"aviutl2\.exe が見つかりません"):
         main(["--app", str(tmp_path)])
+
+
+def _run_server_through_pipe(arguments: list[str]) -> subprocess.CompletedProcess[bytes]:
+    """MCP クライアントと同じく、パイプにつないでサーバーを起動する。
+
+    MCP クライアントは、サーバーの標準エラー出力を UTF-8 のログとして読むことが多い。
+    何もしないと、パイプへは Windows の既定の文字コード（cp932）で書かれて文字化けする
+    （#53・#54 のレビュー）。
+    """
+    # 利用者の環境の設定で UTF-8 になってしまわないよう、文字コードを決める環境変数を外す。
+    environment = {
+        key: value for key, value in os.environ.items() if key not in ("PYTHONIOENCODING", "PYTHONUTF8")
+    }
+    # 標準入力を閉じておくと、サーバーは通信の終わりとみなして終了する。
+    return subprocess.run(
+        [sys.executable, "-m", "aviutl2_pyrrhulina.mcp_server", *arguments],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        env=environment,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_startup_notices_are_utf8_even_through_pipe(tmp_path: Path) -> None:
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    # 起動するときは aviutl2.exe があるかだけを見るので、中身は空でよい。
+    (app_dir / "aviutl2.exe").write_bytes(b"")
+    work_dir = tmp_path / "作業"
+
+    completed = _run_server_through_pipe(["--app", str(app_dir), "--work-dir", str(work_dir)])
+
+    stderr = completed.stderr.decode("utf-8")
+    assert f"作業フォルダ: {work_dir.resolve()}" in stderr
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--app", "{tmp}/無い"], "aviutl2.exe が見つかりません"),
+        (["--app", "{app}", "--script", "x={tmp}/無いフォルダ"], "--script のフォルダが見つかりません"),
+        # argparse のエラー。文は英語だが、使い方の行に日本語の metavar が入る。
+        (["--app", "{app}", "--script"], "フォルダ名=フォルダ"),
+    ],
+)
+def test_startup_errors_are_utf8_even_through_pipe(
+    tmp_path: Path, arguments: list[str], message: str
+) -> None:
+    # 起動に失敗したときのエラーこそ、利用者が MCP クライアントのログで読みたいもの。
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    (app_dir / "aviutl2.exe").write_bytes(b"")
+    filled = [argument.format(tmp=tmp_path, app=app_dir) for argument in arguments]
+
+    completed = _run_server_through_pipe(filled)
+
+    assert completed.returncode != 0
+    assert message in completed.stderr.decode("utf-8")
 
 
 @pytest.mark.aviutl2
