@@ -51,6 +51,19 @@ Claude Code では、プロジェクトの `.mcp.json` に次のように書き�
 | `--baselines <フォルダ>` | 基準画像を置くフォルダ。渡さなければ `compare_with_baseline` は使えません |
 | `--show-window` | AviUtl2のウィンドウを表示して描きます（既定は隠す） |
 | `--self-check` | サーバーを起動せずに、下の「AviUtl2を更新したら」の確かめをして終わります |
+| `--write-skill <フォルダ>` | サーバーを起動せずに、下の「skill を入れる」の skill を書き出して終わります |
+
+### skill を入れる（Claude Code）
+
+ツールをどの順で使えばスクリプトを直せるか（名前を調べる → 起動せずに確かめる → 描く → 画像とログを見る → 直す）を、Claude Code に伝える skill を同梱しています。
+プロジェクトのフォルダで次を実行すると、`.claude/skills/aviutl2-script-debug/SKILL.md` に書き出します。
+
+```shell
+uvx --from "aviutl2-pyrrhulina[mcp] @ {wheel の URL}" aviutl2-pyrrhulina-mcp --write-skill .claude/skills
+```
+
+- `.mcp.json` と同じ wheel の URL を使うと、skill の中身がツールの版と一致します。ピルリナを更新したら、もう一度実行します（すでにあれば置き換えます）。
+- skill には「基準画像を書くのは、利用者が画像を見て承認したときだけ」なども書いてあります。書き出したものはGitで管理し、プロジェクトに合わせて書き足してもかまいません（ただし、もう一度書き出すと置き換わります）。
 
 ## ツール
 

@@ -31,6 +31,7 @@ from aviutl2_pyrrhulina.environment import DEFAULT_APP_DIR, Environment, create_
 from aviutl2_pyrrhulina.lua_check import ScriptLoadError
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject
 from aviutl2_pyrrhulina.runner import AviUtl2Error
+from aviutl2_pyrrhulina.skill import write_skill
 from aviutl2_pyrrhulina.workbench import MAX_FRAMES, MAX_TIMEOUT_SECONDS, RenderReport, Workbench
 
 _INSTRUCTIONS = """\
@@ -290,7 +291,22 @@ def main(argv: Sequence[str] | None = None) -> None:
             "AviUtl2 を更新したら、AI に使わせる前に実行する"
         ),
     )
+    parser.add_argument(
+        "--write-skill",
+        type=Path,
+        metavar="フォルダ",
+        help=(
+            "サーバーを起動せずに、使い方を AI に伝える Claude Code 用の skill を "
+            "<フォルダ>/aviutl2-script-debug/SKILL.md に書き出して終わる（例: .claude/skills）"
+        ),
+    )
     args = parser.parse_args(argv)
+
+    if args.write_skill is not None:
+        # AviUtl2 を起動しないので、AviUtl2 のフォルダは確かめない。
+        path, action = write_skill(args.write_skill.resolve())
+        print(f"skill を{action}: {path}")
+        return
 
     # 相対パスは、MCP クライアントがサーバーを起動したときのカレントフォルダから決まる。
     # クライアントによっては利用者のプロジェクトではないので、ここで絶対パスにして、使う場所を知らせる。
