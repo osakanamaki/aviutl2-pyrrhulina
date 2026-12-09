@@ -250,6 +250,9 @@ def parse_scripts(values: Sequence[str]) -> dict[str, Path]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    # 引数の間違いや「aviutl2.exe が見つかりません」などの起動に失敗したときのエラーも、
+    # 利用者が MCP クライアントのログで読むものなので、何かを書く前に UTF-8 にしておく（#54 のレビュー）。
+    _use_utf8_for_stderr()
     parser = argparse.ArgumentParser(
         prog="aviutl2-pyrrhulina-mcp",
         description="検証用の AviUtl2 でスクリプトを描いて確かめる MCP サーバー（stdio）",
@@ -303,12 +306,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         _run_self_check(app_dir, work_dir, show_window=args.show_window)
         return
 
-    # 標準出力は MCP の通信に使うので、知らせは標準エラー出力に出す。
-    # パイプにつながると、Python は Windows の既定の文字コード（cp932）で書くが、MCP クライアントの
-    # 多くはログを UTF-8 として読むので、日本語の見出しやパスが文字化けする。UTF-8 で書くようにする
-    # （MCP の SDK は標準出力を自分で UTF-8 にしているので、通信には影響しない）。
-    if isinstance(sys.stderr, io.TextIOWrapper):
-        sys.stderr.reconfigure(encoding="utf-8")
+    # 標準出力は MCP の通信に使うので、知らせは標準エラー出力に出す（main の先頭で UTF-8 にしてある）。
     _notify(f"AviUtl2: {app_dir}")
     for name, folder in scripts.items():
         _notify(f"スクリプト: {name} = {folder}")
@@ -322,6 +320,18 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     workbench = Workbench(environment_factory, work_dir, baseline_dir, show_window=args.show_window)
     build_server(workbench).run("stdio")
+
+
+def _use_utf8_for_stderr() -> None:
+    """標準エラー出力を UTF-8 で書くようにする。
+
+    パイプにつながると、Python は Windows の既定の文字コード（cp932）で書くが、MCP クライアントの
+    多くはログを UTF-8 として読むので、日本語の文やパスが文字化けする。
+    標準出力は変えない（MCP の SDK が通信のために自分で UTF-8 にしている。
+    --self-check の出力は人がコンソールで読む）。
+    """
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8")
 
 
 def _notify(message: str) -> None:
