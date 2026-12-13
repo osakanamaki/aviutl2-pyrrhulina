@@ -158,8 +158,9 @@ def render(
     隠しても、出力とプレビューの画像は変わらない（#43）。ダイアログは隠れずに表示される。
 
     effect_items に効果の名前を渡すと、AviUtl2 が認識したその設定項目を読み、結果の effect_items に入れる。
-    AviUtl2 が知らない効果の名前なら、例外にする。
+    AviUtl2 が知らない効果の名前なら、例外にする。タブや改行を含む名前は、起動する前に ValueError にする。
     """
+    _check_effect_names(effect_items)
     # AviUtl2 側は作業フォルダが違うので、渡すパスはすべて絶対パスにする。
     work_dir = work_dir.resolve()
     project_path = project_path.resolve()
@@ -246,6 +247,17 @@ def render(
     if unexpected and not allow_log_errors:
         raise AviUtl2Error("\n".join(["ログにエラーがあります:", *unexpected, f"ログ: {log_path}"]))
     return result
+
+
+def _check_effect_names(names: Sequence[str]) -> None:
+    """効果の名前が、ジョブファイルの 1 つの欄に収まるかを確かめる。
+
+    ジョブファイルは 1 行 1 命令のタブ区切りなので、名前のタブや改行をそのまま書くと、
+    続きが別の命令（任意の場所にファイルを書くものなど）として実行されてしまう。
+    """
+    for name in names:
+        if any(character in name for character in "\t\r\n\0"):
+            raise ValueError(f"効果の名前に使えない文字（タブ・改行・NUL）が含まれています: {name!r}")
 
 
 def wait_for_exit(process: subprocess.Popen, timeout: float) -> tuple[bool, Dialog | None]:

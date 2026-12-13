@@ -11,6 +11,26 @@ from aviutl2_pyrrhulina import (
 from aviutl2_pyrrhulina.project import PREVIEW_CAPTURE_EFFECT
 
 
+@pytest.mark.parametrize("character", ["\n", "\r", "\0"])
+@pytest.mark.parametrize("place", ["name", "key", "value"])
+def test_line_breaks_are_rejected(character: str, place: str) -> None:
+    broken = f"a{character}b"
+    effects = {
+        "name": Effect(broken),
+        "key": Effect("図形", {broken: 1}),
+        "value": Effect("図形", {"サイズ": broken}),
+    }
+
+    with pytest.raises(ValueError, match="使えない文字"):
+        Project(64, 64, [TimelineObject(0, 0, 0, [effects[place]])]).to_text()
+
+
+def test_tab_is_kept_in_value() -> None:
+    project = Project(64, 64, [TimelineObject(0, 0, 0, [Effect("テキスト", {"テキスト": "a\tb"})])])
+
+    assert "テキスト=a\tb" in project.to_text().splitlines()
+
+
 def test_to_text_numbers_objects_and_effects() -> None:
     project = Project(
         320,
