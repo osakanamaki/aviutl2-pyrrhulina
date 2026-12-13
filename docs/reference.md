@@ -246,6 +246,25 @@ AviUtl2が落ちたか、検証用プラグインが結果ファイルを書け�
 
 AviUtl2がダイアログを出して止まると、ピルリナはダイアログが2秒出たままになった時点で（制限時間を待たずに）AviUtl2を終了させます。エラーには「AviUtl2 がダイアログを出して止まった」と、ダイアログの題名・本文・ボタンが表示されます。本文を読めば、どのファイルや設定についてのダイアログかが分かります。
 
+### PowerShell のパイプやリダイレクトで、pytest の日本語が文字化けする
+
+pytestの出力をパイプやファイルにつなぐと、ピルリナは出力をUTF-8にします（AIやCIがUTF-8として読むためです）。端末に直接表示するときは変えません。
+PowerShellは、パイプで受け取った出力をコンソールの文字コードで読みます。日本語のWindowsの既定（cp932）のままだと、`pytest | Select-String 一覧` などで文字化けします。Windows PowerShell 5.1では、`pytest > result.txt` のリダイレクトでも同じです。
+
+次のどちらかで直ります。どちらも、そのPowerShellを閉じるまで有効です。
+
+- PowerShellにUTF-8として読ませる（おすすめ）
+
+  ```powershell
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  ```
+
+- pytestにcp932で書かせる。環境変数 `PYTHONIOENCODING` があると、ピルリナは文字コードを変えません。PowerShell 7では、リダイレクトしたファイルもcp932になります
+
+  ```powershell
+  $env:PYTHONIOENCODING = "cp932"
+  ```
+
 ### `index.html` ができない
 
 AviUtl2を起動するテスト（`aviutl2` fixture を使うテスト）を1つも実行していないと作られません。
