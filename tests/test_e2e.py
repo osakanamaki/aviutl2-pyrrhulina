@@ -47,6 +47,14 @@ def test_script_draws_with_given_parameter(aviutl2: AviUtl2) -> None:
     aviutl2.assert_matches(result.images[9], BASELINES / "square_100.png")
 
 
+@pytest.mark.parametrize(("settings", "size"), [("", 34), ("|10,5", 105)])
+def test_movement_params_are_passed_in_order(aviutl2: AviUtl2, settings: str, size: int) -> None:
+    # movement.tra2 は「十の位 × 10 + 一の位」を返す。「|」の後ろに書いた値が、定義した順に届く。
+    result = aviutl2.render(_project("square", {"サイズ": f"0.00,0.00,movement,0{settings}"}), [0])
+
+    assert result.log_lines(f"[SCRIPT] [square] size={size}")
+
+
 def test_script_error_is_reported(aviutl2: AviUtl2) -> None:
     with pytest.raises(AviUtl2Error, match="script exception"):
         aviutl2.render(_project("broken"), [0])

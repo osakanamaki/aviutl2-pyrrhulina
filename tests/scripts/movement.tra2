@@ -1,0 +1,5 @@
+--twopoint
+--param:十の位,3
+--param:一の位,4
+local tens, ones = obj.getpoint("param")
+return tens * 10 + ones

@@ -2,6 +2,7 @@ from pathlib import Path
 
 from aviutl2_pyrrhulina import Effect, Project, TimelineObject
 from aviutl2_pyrrhulina.script import (
+    MovementParam,
     SettingItem,
     parse_script,
     read_script_file,
@@ -144,6 +145,39 @@ def test_scripts_are_read_down_to_one_subfolder(tmp_path: Path) -> None:
 
     assert [definition.name for definition in definitions] == ["inner", "top"]
     assert definitions[0].param_names == ["A"]
+
+
+def test_movement_params_are_read_in_order() -> None:
+    # 形は AviUtl2 の lua.txt「トラックバー移動スクリプト」の 4 つ。
+    lines = [
+        "--twopoint",
+        "--speed:1,0",
+        "--timecontrol",
+        "--param:15",
+        "--param:最小,-300",
+        "--param:加速/check,0",
+        "--param:種別/select/直線=1/a=b=2,1",
+        "return 0",
+    ]
+
+    definition = parse_script("move", Path("move.tra2"), 1, lines)
+
+    assert definition.movement_params == (
+        MovementParam("", "number", "15"),
+        MovementParam("最小", "number", "-300"),
+        MovementParam("加速", "check", "0"),
+        MovementParam("種別", "select", "1", (("直線", "1"), ("a=b", "2"))),
+    )
+    # 移動方法の設定値は、効果の項目名ではない。
+    assert definition.param_names == []
+    assert definition.unsupported_lines == ()
+
+
+def test_param_line_is_still_unsupported_in_other_scripts() -> None:
+    definition = _parse("--param:a=1\n--twopoint")
+
+    assert definition.movement_params == ()
+    assert definition.unsupported_lines == ("--param:a=1", "--twopoint")
 
 
 def test_misspelled_param_is_reported_with_known_names() -> None:
