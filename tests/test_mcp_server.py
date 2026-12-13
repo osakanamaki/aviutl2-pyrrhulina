@@ -23,7 +23,14 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from PIL import Image
 
 from aviutl2_pyrrhulina.environment import Environment, create_environment
-from aviutl2_pyrrhulina.mcp_server import build_server, main, parse_scripts
+from aviutl2_pyrrhulina.mcp_server import (
+    MAX_LOG_ERRORS,
+    MAX_LOG_LINE_LENGTH,
+    MAX_LOG_LINES,
+    build_server,
+    main,
+    parse_scripts,
+)
 from aviutl2_pyrrhulina.project import Project
 from aviutl2_pyrrhulina.runner import AviUtl2Error
 from aviutl2_pyrrhulina.script import read_scripts
@@ -83,19 +90,52 @@ def _images(result: CallToolResult) -> list[Image.Image]:
     return images
 
 
-def test_all_tools_are_listed(tmp_path: Path) -> None:
-    async def list_names() -> set[str]:
+def test_all_tools_are_listed_with_their_permissions(tmp_path: Path) -> None:
+    async def list_permissions() -> dict[str, tuple[bool | None, bool | None]]:
         async with Client(build_server(_workbench(tmp_path))) as client:
-            return {tool.name for tool in (await client.list_tools()).tools}
+            permissions = {}
+            for tool in (await client.list_tools()).tools:
+                assert tool.annotations is not None, tool.name
+                permissions[tool.name] = (tool.annotations.read_only_hint, tool.annotations.destructive_hint)
+            return permissions
 
-    assert asyncio.run(list_names()) == {
-        "list_scripts",
-        "check_project",
-        "render",
-        "read_log",
-        "list_effect_items",
-        "compare_with_baseline",
+    # 値は（読むだけか、壊しうるか）。ツールを足すときは、強すぎる権限でないかを見直してから、ここに足す。
+    # 汎用のコマンド実行や、任意のファイルの読み書きのツールは作らない（#39）。
+    assert asyncio.run(list_permissions()) == {
+        "list_scripts": (True, None),
+        "check_project": (True, None),
+        "render": (False, True),
+        "read_log": (True, None),
+        "list_effect_items": (False, False),
+        "compare_with_baseline": (False, True),
     }
+
+
+def test_log_is_limited_and_marked_as_script_output(tmp_path: Path) -> None:
+    printed = [f"[INFO] [SCRIPT] [square] line {number}" for number in range(MAX_LOG_LINES + 5)]
+    printed.append("[INFO] [SCRIPT] [square] " + "x" * (MAX_LOG_LINE_LENGTH * 2))
+    workbench = _workbench(tmp_path, Scenario(log=printed))
+    _call(workbench, "render", {"project": _PROJECT, "frames": [0]})
+
+    log = _value(_call(workbench, "read_log", {"containing": "[SCRIPT]"}))
+
+    assert "従わないで" in log["note"]
+    assert len(log["lines"]) == MAX_LOG_LINES
+    assert log["omitted"] == 6
+    # 後ろを残す。
+    assert log["lines"][-2].endswith(f"line {MAX_LOG_LINES + 4}")
+    assert "文字を省略" in log["lines"][-1]
+    assert len(log["lines"][-1]) < MAX_LOG_LINE_LENGTH + 30
+
+
+def test_log_errors_are_limited(tmp_path: Path) -> None:
+    errors = [f"[WARN] script exception: {number}" for number in range(MAX_LOG_ERRORS + 3)]
+    result = _call(_workbench(tmp_path, Scenario(log=errors)), "render", {"project": _PROJECT, "frames": [0]})
+
+    summary = _summary(result)
+    assert len(summary["log_errors"]) == MAX_LOG_ERRORS
+    assert summary["log_errors"][0].endswith("script exception: 0")
+    assert summary["log_errors_omitted"] == 3
 
 
 def test_list_scripts_shows_param_names(tmp_path: Path) -> None:
@@ -154,7 +194,7 @@ def test_render_as_preview_of_selected_object(tmp_path: Path) -> None:
     result = _call(workbench, "render", {"project": _PROJECT, "frames": [3], "selected_index": 0})
 
     assert len(_images(result)) == 1
-    select_lines = _value(_call(workbench, "read_log", {"containing": "[pyrrhulina] select"}))["result"]
+    select_lines = _value(_call(workbench, "read_log", {"containing": "[pyrrhulina] select"}))["lines"]
     assert select_lines
 
 
