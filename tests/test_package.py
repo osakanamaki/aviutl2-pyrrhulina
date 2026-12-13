@@ -109,6 +109,45 @@ def test_outside_of_environment_is_an_error(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["../../escaped.txt", "..\\..\\escaped.txt", "/escaped.txt", "C:/escaped.txt", "a/../../../escaped.txt"],
+)
+def test_archive_entries_are_extracted_inside_tmp(tmp_path: Path, name: str) -> None:
+    # Zip Slip：展開先の外を指す項目を入れても、展開先（{tmp}）の中に収まる。
+    archive = _archive(tmp_path, {name: b"escaped"})
+    root_files = {Path("/escaped.txt"), Path("C:/escaped.txt")}
+    existing = {path for path in root_files if path.exists()}
+
+    _install(tmp_path, archive, _steps(*_DOWNLOAD_AND_EXTRACT))
+
+    found = [path for path in tmp_path.rglob("*") if path.name == "escaped.txt"]
+    assert len(found) == 1
+    assert found[0].is_relative_to(tmp_path / "tmp")
+    assert {path for path in root_files if path.exists()} == existing
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"action": "extract", "to": "{tmp}/../outside"},
+        {"action": "copy", "from": "{tmp}/../victim.txt", "to": "{pluginsDir}"},
+        {"action": "copy", "from": "{tmp}/a.auf2", "to": "{tmp}/../outside"},
+        {"action": "delete", "path": "{tmp}/../victim.txt"},
+    ],
+)
+def test_steps_pointing_outside_are_rejected(tmp_path: Path, step: dict[str, str]) -> None:
+    archive = _archive(tmp_path, {"a.auf2": b"a"})
+    victim = tmp_path / "victim.txt"
+    victim.write_bytes(b"keep")
+
+    with pytest.raises(PackageError, match="検証用の環境の外"):
+        _install(tmp_path, archive, _steps(*_DOWNLOAD_AND_EXTRACT, step))
+
+    assert victim.read_bytes() == b"keep"
+    assert not (tmp_path / "outside").exists()
+
+
 def test_download_must_come_before_extract(tmp_path: Path) -> None:
     archive = _archive(tmp_path, {"a.auf2": b"a"})
 
