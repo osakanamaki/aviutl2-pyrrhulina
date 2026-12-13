@@ -187,6 +187,21 @@ def test_render_returns_images_and_summary(tmp_path: Path) -> None:
     assert images[0].convert("RGBA").getpixel((0, 0)) == (255, 0, 0, 255)
 
 
+def test_returned_image_has_visible_background_but_saved_png_stays_transparent(tmp_path: Path) -> None:
+    result = _call(
+        _workbench(tmp_path, Scenario(color=(255, 255, 255, 0))),
+        "render",
+        {"project": _PROJECT, "frames": [0]},
+    )
+
+    returned = _images(result)[0]
+    # 透明なところは、灰色 2 色の市松模様になる。
+    assert {color for _, color in returned.getcolors() or []} == {(96, 96, 96), (144, 144, 144)}
+    assert returned.getpixel((0, 0)) != returned.getpixel((16, 0))
+    with Image.open(_summary(result)["frames"]["0"]) as saved:
+        assert saved.getpixel((0, 0)) == (255, 255, 255, 0)
+
+
 def test_render_returns_images_even_when_script_fails(tmp_path: Path) -> None:
     # 実行時エラーでも、何が描かれたかを AI が見られるよう、画像と一緒にエラーを返す。
     line = '[WARN] [Effect::ScriptInput::inputVideo] script exception: [string "square"]:3: boom'

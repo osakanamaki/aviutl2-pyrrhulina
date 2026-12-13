@@ -71,7 +71,7 @@ uvx --from "aviutl2-pyrrhulina[mcp] @ {wheel の URL}" aviutl2-pyrrhulina-mcp --
 |---|---|
 | `list_scripts` | 置いたスクリプト（効果）と、`.aup2` に書ける設定項目の名前。移動方法（`.tra2`）では、設定値の名前と既定値（`movement_params`） |
 | `check_project` | AviUtl2を起動せずに、設定項目の名前の打ち間違いと、Luaで読み込めないスクリプトを見つけます |
-| `render` | プロジェクトを描き、各フレームの画像（PNG）と、版・描画時間・ログのエラー（`log_errors`）・認識されなかった項目名（`param_errors`）を返します。`selected_index` を渡すと、そのオブジェクトを選択したプレビューとして描きます（`obj.getoption("gui")` が `true`） |
+| `render` | プロジェクトを描き、各フレームの画像（PNG。透明な部分が見分けられるよう、灰色の市松模様に重ねたもの）と、版・描画時間・ログのエラー（`log_errors`）・認識されなかった項目名（`param_errors`）を返します。`selected_index` を渡すと、そのオブジェクトを選択したプレビューとして描きます（`obj.getoption("gui")` が `true`） |
 | `read_log` | 最後に描いたときのログ（最後の200行まで）。`containing` で絞れます。スクリプトの `print` もここに出ます |
 | `list_effect_items` | AviUtl2が認識した効果の設定項目。`標準描画` など本体の効果も読めます |
 | `compare_with_baseline` | 最後に描いたフレームを、基準画像 `<名前>.png` と比べます |
@@ -94,6 +94,7 @@ uvx --from "aviutl2-pyrrhulina[mcp] @ {wheel の URL}" aviutl2-pyrrhulina-mcp --
 - 基準画像は、無いときは `update=true` で作れます。すでにある基準画像を置き換えるには、`overwrite=true` も要ります。置き換えたときは、置き換える前の基準画像との差（`previous`）を返します。AIには「利用者が画像を見て承認したときだけ書く」と伝えていますが、守るかはAI次第なので、基準画像の変更はGitの差分でも確かめてください。
 - 1回で描けるのは16フレームまで、時間切れは300秒までです。時間切れになると、AviUtl2を止めてエラーを返します。AviUtl2がダイアログを出して止まったときは、その文言を返します。
 - 描画結果（プロジェクト・PNG・ログ）は、作業フォルダの `render/000001/` のような連番のフォルダに、呼び出しごとに分けて残します。新しいほうから20回分だけ残し、古いものは消します。
+- 市松模様に重ねるのは、会話に返す画像だけです。作業フォルダに保存するPNGと基準画像は、透明のままです。
 - 同時に呼ばれたときは、1つずつ順番に処理します。
 - ログは長さを切り詰めて返します（`read_log` は最後の200行、`log_errors` は先頭の20行、1行は500文字まで）。省いた数も返します。
 - ツールには、読むだけか（`readOnlyHint`）、壊しうるか（`destructiveHint`）の目印を付けています。`list_scripts`・`check_project`・`read_log` は読むだけ、`render` と `compare_with_baseline` は壊しうるものです。
