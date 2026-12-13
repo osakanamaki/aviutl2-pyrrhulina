@@ -7,10 +7,13 @@
         return {"my-script-dev": Path(__file__).parent.parent / "script"}
 """
 
+import codecs
+import io
 import json
 import os
 import re
 import shutil
+import sys
 import warnings
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -106,8 +109,32 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    # pytest が結果を書き始める前に切り替えて、失敗の文も含めた出力の全体を同じ文字コードにする。
+    _use_utf8_for_piped_stdout(config)
     config.addinivalue_line("markers", "aviutl2: AviUtl2 を起動するテスト（fixture の使用で自動的に付く）")
     _check_rootdir_is_not_app_dir(config)
+
+
+def _use_utf8_for_piped_stdout(config: pytest.Config) -> None:
+    """標準出力がパイプやファイルにつながっているとき、UTF-8 で書くようにする。
+
+    端末でないと、Python は Windows の既定の文字コード（cp932）で書くが、AI や CI は出力を
+    UTF-8 として読むので、描画結果の一覧の場所や失敗の文が文字化けする。
+    次のときは変えない。
+    - 並列実行のワーカー（結果を端末に書くのはコントローラーだけ）
+    - 利用者が環境変数 PYTHONIOENCODING で文字コードを決めている
+    - 端末に直接書いている（Python が文字コードによらず正しく表示する）
+    """
+    if hasattr(config, "workerinput"):
+        return
+    if os.environ.get("PYTHONIOENCODING"):
+        return
+    stdout = sys.stdout
+    if not isinstance(stdout, io.TextIOWrapper) or stdout.isatty():
+        return
+    if codecs.lookup(stdout.encoding).name == "utf-8":
+        return
+    stdout.reconfigure(encoding="utf-8")
 
 
 def _check_rootdir_is_not_app_dir(config: pytest.Config) -> None:
