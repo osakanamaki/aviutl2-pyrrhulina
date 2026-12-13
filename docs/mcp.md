@@ -71,7 +71,7 @@ uvx --from "aviutl2-pyrrhulina[mcp] @ {wheel の URL}" aviutl2-pyrrhulina-mcp --
 |---|---|
 | `list_scripts` | 置いたスクリプト（効果）と、`.aup2` に書ける設定項目の名前 |
 | `check_project` | AviUtl2を起動せずに、設定項目の名前の打ち間違いと、Luaで読み込めないスクリプトを見つけます |
-| `render` | プロジェクトを描き、各フレームの画像（PNG。透明な部分が見分けられるよう、灰色の市松模様に重ねたもの）と、版・描画時間・ログのエラー（`log_errors`）・認識されなかった項目名（`param_errors`）を返します。`selected_index` を渡すと、そのオブジェクトを選択したプレビューとして描きます（`obj.getoption("gui")` が `true`） |
+| `render` | プロジェクトを描き、各フレームの画像（PNG。透明な部分が見分けられるよう、灰色の市松模様に重ねたもの）と、透明でない部分の範囲（`bbox`。左・上・右・下）・版・描画時間・ログのエラー（`log_errors`）・認識されなかった項目名（`param_errors`）を返します。`selected_index` を渡すと、そのオブジェクトを選択したプレビューとして描きます（`obj.getoption("gui")` が `true`） |
 | `read_log` | 最後に描いたときのログ。`containing` で絞れます。スクリプトの `print` もここに出ます |
 | `list_effect_items` | AviUtl2が認識した効果の設定項目。`標準描画` など本体の効果も読めます |
 | `compare_with_baseline` | 最後に描いたフレームを、基準画像 `<名前>.png` と比べます |

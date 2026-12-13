@@ -128,6 +128,7 @@ def test_render_returns_images_and_summary(tmp_path: Path) -> None:
     summary = _summary(result)
     assert summary["app_version"] == "2.1.20 (2012000)"
     assert set(summary["frames"]) == {"0", "9"}
+    assert summary["bbox"] == {"0": [0, 0, 320, 240], "9": [0, 0, 320, 240]}
     assert summary["log_errors"] == []
     assert summary["param_errors"] == []
     images = _images(result)
@@ -143,6 +144,7 @@ def test_returned_image_has_visible_background_but_saved_png_stays_transparent(t
         {"project": _PROJECT, "frames": [0]},
     )
 
+    assert _summary(result)["bbox"] == {"0": None}
     returned = _images(result)[0]
     # 透明なところは、灰色 2 色の市松模様になる。
     assert {color for _, color in returned.getcolors() or []} == {(96, 96, 96), (144, 144, 144)}
@@ -463,6 +465,8 @@ def test_real_aviutl2_renders_and_reads_items(tmp_path: Path, pytestconfig: pyte
 
     assert _summary(rendered)["log_errors"] == []
     assert _images(rendered)[0].size == (320, 240)
+    # 100×100 の四角形が中央に描かれる。
+    assert _summary(rendered)["bbox"] == {"0": [110, 70, 210, 170]}
     assert {"name": "サイズ", "kind": "number"} in items["square"]
     assert {"name": "合成モード", "kind": "select"} in items["標準描画"]
 

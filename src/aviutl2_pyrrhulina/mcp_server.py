@@ -63,7 +63,9 @@ timeout は秒（{MAX_TIMEOUT_SECONDS} まで）。過ぎたら AviUtl2 を止�
 AviUtl2 がダイアログを出して止まったときは、その文言をエラーで返す。
 ログにスクリプトのエラーがあっても画像は返し、log_errors に載せる。
 返す画像は、透明な部分が見分けられるよう、灰色の市松模様に重ねてある（模様は描画結果ではない）。
-frames のパスにある PNG は、透明のままの描画結果。"""
+frames のパスにある PNG は、透明のままの描画結果。
+bbox は、フレームごとの透明でない部分の範囲 [左, 上, 右, 下]（ピクセル。画像の左上が 0,0 で、
+幅は 右 - 左、高さは 下 - 上）。すべて透明なら null。図形の位置や大きさは、画像から測らずにこれで調べる。"""
 
 
 class EffectSpec(BaseModel):
@@ -243,6 +245,8 @@ def _render_summary(report: RenderReport) -> str:
     summary = {
         "app_version": result.app_version,
         "frames": {str(frame): str(path) for frame, path in sorted(result.image_paths.items())},
+        # 透明でない部分の範囲（左・上・右・下。右と下は範囲の 1 つ外）。すべて透明なら null。
+        "bbox": {str(frame): image.getbbox() for frame, image in sorted(result.images.items())},
         "render_ms": {str(frame): ms for frame, ms in sorted(result.render_ms.items())},
         "log_errors": report.log_errors,
         "param_errors": report.param_errors,
