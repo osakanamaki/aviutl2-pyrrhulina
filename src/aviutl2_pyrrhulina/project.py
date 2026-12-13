@@ -50,6 +50,7 @@ class Project:
     version: int = 2011700
 
     def to_text(self) -> str:
+        """.aup2 の中身。1 行に収まらない名前や値（改行や NUL を含むもの）は ValueError にする。"""
         lines = [
             "[project]",
             f"version={self.version}",
@@ -69,12 +70,25 @@ class Project:
                 "frame=" + ",".join(map(str, timeline_object.frames)),
             ]
             for effect_index, effect in enumerate(timeline_object.effects):
+                _check_single_line("効果の名前", effect.name)
+                for key, value in effect.params.items():
+                    _check_single_line("項目名", key)
+                    _check_single_line(f"項目「{key}」の値", str(value))
                 lines += [f"[{object_index}.{effect_index}]", f"effect.name={effect.name}"]
                 lines += [f"{key}={value}" for key, value in effect.params.items()]
         return "\n".join(lines) + "\n"
 
     def write(self, path: Path) -> None:
         path.write_text(self.to_text(), encoding="utf-8", newline="\r\n")
+
+
+def _check_single_line(label: str, text: str) -> None:
+    """text が .aup2 の 1 行に収まるかを確かめる。
+
+    .aup2 は 1 行 1 項目なので、改行をそのまま書くと、続きが別の項目や節として読まれてしまう。
+    """
+    if any(character in text for character in "\r\n\0"):
+        raise ValueError(f"{label}に使えない文字（改行・NUL）が含まれています: {text!r}")
 
 
 # 検証用プラグインが登録する、プレビューの描画結果を受け取るためのフィルタ。
