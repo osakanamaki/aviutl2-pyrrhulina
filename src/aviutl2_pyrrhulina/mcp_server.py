@@ -15,6 +15,8 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from PIL import Image as PillowImage
+from PIL import ImageDraw
 from pydantic import BaseModel, Field
 
 try:
@@ -33,6 +35,10 @@ from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject
 from aviutl2_pyrrhulina.runner import AviUtl2Error
 from aviutl2_pyrrhulina.skill import write_skill
 from aviutl2_pyrrhulina.workbench import MAX_FRAMES, MAX_TIMEOUT_SECONDS, RenderReport, Workbench
+
+# 会話に返す画像の背景にする市松模様。白い図形も黒い図形も見えるよう、中間の明るさの灰色 2 色にする。
+_CHECKER_COLORS = ((96, 96, 96, 255), (144, 144, 144, 255))
+_CHECKER_SIZE = 16
 
 _INSTRUCTIONS = """\
 AviUtl2 のスクリプトを、普段の AviUtl2 から切り離した検証用の環境で描いて確かめるためのサーバーです。
@@ -55,7 +61,9 @@ frames は描くフレーム番号（{MAX_FRAMES} 個まで）。
 selected_index を渡すと、objects のその番号のオブジェクトを選択して、プレビューとして描く。
 timeout は秒（{MAX_TIMEOUT_SECONDS} まで）。過ぎたら AviUtl2 を止めてエラーを返す。
 AviUtl2 がダイアログを出して止まったときは、その文言をエラーで返す。
-ログにスクリプトのエラーがあっても画像は返し、log_errors に載せる。"""
+ログにスクリプトのエラーがあっても画像は返し、log_errors に載せる。
+返す画像は、透明な部分が見分けられるよう、灰色の市松模様に重ねてある（模様は描画結果ではない）。
+frames のパスにある PNG は、透明のままの描画結果。"""
 
 
 class EffectSpec(BaseModel):
@@ -150,9 +158,9 @@ def build_server(workbench: Workbench) -> MCPServer:
                 project.to_project(), frames, selected_index=selected_index, timeout=timeout
             )
         contents: list[str | Image] = [_render_summary(report)]
-        for frame, path in sorted(report.result.image_paths.items()):
+        for frame in sorted(report.result.images):
             contents.append(f"フレーム {frame}:")
-            contents.append(Image(path=path))
+            contents.append(Image(data=_visible_png(report.result.images[frame]), format="png"))
         return contents
 
     @server.tool()
@@ -210,6 +218,24 @@ def _as_tool_error() -> Generator[None]:
         yield
     except _EXPECTED_ERRORS as error:
         raise ToolError(str(error)) from error
+
+
+def _visible_png(image: PillowImage.Image) -> bytes:
+    """image を市松模様の背景に重ねた PNG。
+
+    透明のまま返すと、AI の側で白などの背景に重ねられ、白い図形が見えなくなる（#56）。
+    """
+    background = PillowImage.new("RGBA", image.size, _CHECKER_COLORS[0])
+    draw = ImageDraw.Draw(background)
+    for top in range(0, image.height, _CHECKER_SIZE):
+        for left in range(0, image.width, _CHECKER_SIZE):
+            if (left // _CHECKER_SIZE + top // _CHECKER_SIZE) % 2 == 1:
+                right_bottom = (left + _CHECKER_SIZE - 1, top + _CHECKER_SIZE - 1)
+                draw.rectangle([(left, top), right_bottom], fill=_CHECKER_COLORS[1])
+    background.alpha_composite(image)
+    buffer = io.BytesIO()
+    background.convert("RGB").save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def _render_summary(report: RenderReport) -> str:
