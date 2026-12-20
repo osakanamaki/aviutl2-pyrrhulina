@@ -13,11 +13,16 @@ from PIL.PngImagePlugin import PngInfo
 # 別のファイルにしないのは、基準画像ごとに版が分かり、並列に更新しても書き合わないようにするため。
 BASELINE_VERSION_KEY = "aviutl2-version"
 
+# 基準画像が壊れているときに Pillow が出す例外。
+# 空・画像でない・途中で切れた・チェックサムが合わない・大きすぎる（展開爆弾の疑い）。
+_UNREADABLE_IMAGE_ERRORS = (OSError, SyntaxError, ValueError, Image.DecompressionBombError)
+
 
 class ComparisonStatus(Enum):
     MATCHED = "一致"
     MISMATCHED = "不一致"
     MISSING_BASELINE = "基準画像なし"
+    BROKEN_BASELINE = "基準画像を読めない"
     SIZE_MISMATCH = "サイズ違い"
     UPDATED = "基準画像を更新"
 
@@ -39,6 +44,8 @@ class ImageComparison:
     baseline_version: str | None = None
     # 今回の画像を描いた AviUtl2 の版。分からなければ None。
     actual_version: str | None = None
+    # 基準画像を読めなかった理由（BROKEN_BASELINE のときだけ）。
+    read_error: str | None = None
 
     @property
     def passed(self) -> bool:
@@ -61,6 +68,12 @@ class ImageComparison:
     def describe(self) -> str:
         if self.status == ComparisonStatus.MISSING_BASELINE:
             return f"基準画像がありません: {self.baseline_path}\n今回の画像: {self.actual_path}"
+        if self.status == ComparisonStatus.BROKEN_BASELINE:
+            return (
+                f"基準画像を画像として読めません（壊れているか、PNG ではありません）: {self.baseline_path}\n"
+                f"理由: {self.read_error}\n今回の画像: {self.actual_path}\n"
+                "今回の画像が正しければ、基準画像を更新して作り直してください"
+            )
         if self.status == ComparisonStatus.SIZE_MISMATCH:
             text = f"画像サイズが基準画像と違います: {self.baseline_path}\n今回の画像: {self.actual_path}"
         elif self.status == ComparisonStatus.MISMATCHED:
@@ -85,6 +98,7 @@ class ImageComparison:
             "tolerance": self.tolerance,
             "baseline_version": self.baseline_version,
             "actual_version": self.actual_version,
+            "read_error": self.read_error,
         }
 
     @classmethod
@@ -99,6 +113,7 @@ class ImageComparison:
             data["tolerance"],
             data["baseline_version"],
             data["actual_version"],
+            data.get("read_error"),
         )
 
 
@@ -150,9 +165,20 @@ def compare_images(
             actual_version=app_version,
         )
 
-    with Image.open(baseline_path) as baseline_file:
-        baseline_version = read_baseline_version(baseline_file)
-        baseline = baseline_file.convert("RGBA")
+    try:
+        with Image.open(baseline_path) as baseline_file:
+            baseline_version = read_baseline_version(baseline_file)
+            # convert で画素を読むので、途中で切れたファイルはここで分かる。
+            baseline = baseline_file.convert("RGBA")
+    except _UNREADABLE_IMAGE_ERRORS as error:
+        return ImageComparison(
+            ComparisonStatus.BROKEN_BASELINE,
+            baseline_path,
+            actual_path,
+            tolerance=tolerance,
+            actual_version=app_version,
+            read_error=f"{type(error).__name__}: {error}",
+        )
     if baseline.size != actual.size:
         return ImageComparison(
             ComparisonStatus.SIZE_MISMATCH,

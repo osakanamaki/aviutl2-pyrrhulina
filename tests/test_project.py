@@ -125,3 +125,14 @@ def test_cases_are_placed_one_frame_apart_in_given_order() -> None:
 def test_empty_cases_are_an_error() -> None:
     with pytest.raises(ValueError, match="空"):
         cases_project({}, 320, 240)
+
+
+@pytest.mark.parametrize(("width", "height"), [(0, 240), (320, 0), (-1, 240)])
+def test_size_must_be_at_least_one(width: int, height: int) -> None:
+    # 0 にすると、AviUtl2 は結果を書かずに終了し、原因が分からない（#39 の②）。
+    with pytest.raises(ValueError, match="1 以上"):
+        Project(width, height, [])
+
+
+def test_one_pixel_project_is_allowed() -> None:
+    assert "video.width=1" in Project(1, 1, []).to_text()

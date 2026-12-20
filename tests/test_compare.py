@@ -1,9 +1,12 @@
+import io
+import json
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 from aviutl2_pyrrhulina import ComparisonStatus, ImageMismatch, assert_images_match, compare_images
+from aviutl2_pyrrhulina.compare import ImageComparison
 
 
 def _image(color: tuple[int, int, int, int]) -> Image.Image:
@@ -157,3 +160,60 @@ def test_mismatch_without_known_version_change_is_reported_as_before(
     assert comparison.status == ComparisonStatus.MISMATCHED
     assert not comparison.version_changed
     assert "で作成" not in comparison.describe()
+
+
+def _noisy_png() -> bytes:
+    """画素データが圧縮で小さくならない PNG。途中で切ったとき、画素データの途中で切れるようにする。"""
+    pixels = bytes((index * 7919) % 251 for index in range(128 * 128 * 4))
+    buffer = io.BytesIO()
+    Image.frombytes("RGBA", (128, 128), pixels).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _broken_png(damage: str) -> bytes:
+    data = _noisy_png()
+    if damage == "empty":
+        return b""
+    if damage == "not_png":
+        return "基準画像ではないテキスト".encode()
+    if damage == "truncated":
+        return data[: len(data) // 2]
+    # IHDR（幅と高さ）の 1 バイトを変えて、チェックサムを合わなくする。
+    return data[:20] + bytes([data[20] ^ 0xFF]) + data[21:]
+
+
+@pytest.mark.parametrize("damage", ["empty", "not_png", "truncated", "bad_checksum"])
+def test_broken_baseline_is_reported_with_its_path(tmp_path: Path, damage: str) -> None:
+    # 壊れた基準画像でも、Pillow の例外のまま止めず、どのファイルかと直し方を伝える（#39 の②）。
+    baseline = tmp_path / "baseline.png"
+    baseline.write_bytes(_broken_png(damage))
+    actual = Image.new("RGBA", (128, 128), (10, 20, 30, 255))
+
+    comparison = compare_images(actual, baseline, tmp_path / "evidence")
+
+    assert comparison.status == ComparisonStatus.BROKEN_BASELINE
+    assert not comparison.passed
+    assert comparison.read_error
+    description = comparison.describe()
+    assert str(baseline) in description
+    assert "基準画像を更新" in description
+    assert (tmp_path / "evidence" / "baseline.actual.png").exists()
+    with pytest.raises(ImageMismatch, match="基準画像を画像として読めません"):
+        assert_images_match(actual, baseline, tmp_path / "evidence")
+
+
+def test_broken_baseline_can_be_replaced_by_update(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.png"
+    baseline.write_bytes(b"")
+    actual = _image((10, 20, 30, 255))
+
+    assert compare_images(actual, baseline, tmp_path / "evidence", update=True).passed
+    assert compare_images(actual, baseline, tmp_path / "evidence").status == ComparisonStatus.MATCHED
+
+
+def test_broken_baseline_survives_round_trip_from_worker(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.png"
+    baseline.write_bytes(b"")
+    comparison = compare_images(_image((10, 20, 30, 255)), baseline, tmp_path / "evidence")
+
+    assert ImageComparison.from_dict(json.loads(json.dumps(comparison.to_dict()))) == comparison

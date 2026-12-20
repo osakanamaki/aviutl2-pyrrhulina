@@ -176,6 +176,8 @@ def build_server(workbench: Workbench) -> MCPServer:
                 ],
                 "unsupported_lines": list(definition.unsupported_lines),
             }
+            if definition.encoding_error:
+                script["encoding_error"] = definition.encoding_error
             if definition.movement_params:
                 script["movement_params"] = [
                     {

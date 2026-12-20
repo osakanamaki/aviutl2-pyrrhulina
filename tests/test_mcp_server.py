@@ -606,3 +606,17 @@ def test_real_aviutl2_self_check_passes(tmp_path: Path, pytestconfig: pytest.Con
     comparison = Workbench(environment_factory, tmp_path / "work").self_check()
 
     assert comparison.passed, comparison.describe()
+
+
+def test_list_scripts_shows_why_script_is_garbled(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    (scripts_dir / "sjis.obj2").write_bytes("--track@size:サイズ,0,100,50\n".encode("cp932"))
+
+    def environment_factory(root: Path) -> Environment:
+        return replace(fake_environment(root), scripts=tuple(read_scripts(scripts_dir)))
+
+    workbench = Workbench(environment_factory, tmp_path / "work", None)
+    [script] = _value(_call(workbench, "list_scripts"))["result"]
+
+    assert "UTF-8 として読めない文字があります" in script["encoding_error"]

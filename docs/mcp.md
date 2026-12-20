@@ -69,7 +69,7 @@ uvx --from "aviutl2-pyrrhulina[mcp] @ {wheel の URL}" aviutl2-pyrrhulina-mcp --
 
 | ツール | 内容 |
 |---|---|
-| `list_scripts` | 置いたスクリプト（効果）と、`.aup2` に書ける設定項目の名前。移動方法（`.tra2`）では、設定値の名前と既定値（`movement_params`） |
+| `list_scripts` | 置いたスクリプト（効果）と、`.aup2` に書ける設定項目の名前。移動方法（`.tra2`）では、設定値の名前と既定値（`movement_params`）。UTF-8で読めないスクリプトには、その理由（`encoding_error`） |
 | `check_project` | AviUtl2を起動せずに、設定項目の名前の打ち間違いと、Luaで読み込めないスクリプトを見つけます |
 | `render` | プロジェクトを描き、各フレームの画像（PNG。透明な部分が見分けられるよう、灰色の市松模様に重ねたもの）と、透明でない部分の範囲（`bbox`。左・上・右・下）・版・描画時間・ログのエラー（`log_errors`）・認識されなかった項目名（`param_errors`）を返します。`selected_index` を渡すと、そのオブジェクトを選択したプレビューとして描きます（`obj.getoption("gui")` が `true`） |
 | `read_log` | 最後に描いたときのログ（最後の200行まで）。`containing` で絞れます。スクリプトの `print` もここに出ます |

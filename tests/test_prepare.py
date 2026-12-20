@@ -21,7 +21,7 @@ from aviutl2_pyrrhulina import prepare as prepare_module
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.project import PREVIEW_CAPTURE_EFFECT
 from aviutl2_pyrrhulina.runner import MAX_PATH_LENGTH
-from aviutl2_pyrrhulina.script import parse_script
+from aviutl2_pyrrhulina.script import parse_script, read_script_file
 
 # 項目名の確かめに使うスクリプト。
 SIZE_SCRIPT = parse_script("my-effect", Path("my-effect.obj2"), 1, ["--track@size:サイズ,0,100,50"])
@@ -234,3 +234,48 @@ def test_fixture_keeps_previous_evidence_when_preparation_fails(tmp_path: Path) 
 
     # 描画を始める前に止まったので、前の描画結果を一覧に残す。
     assert record.frames == {0: evidence_dir / "frame_00000.png"}
+
+
+@pytest.mark.parametrize(
+    ("frames", "message"),
+    [
+        ([], "1 つ以上"),
+        ([-1], r"範囲（0〜9）の外.*\[-1\]"),
+        ([3, 10], r"範囲（0〜9）の外.*\[10\]"),
+        ([0, 3, 0], r"重ねて指定されています: \[0\]"),
+    ],
+    ids=["empty", "negative", "after_end", "duplicated"],
+)
+def test_unusable_frames_are_rejected_before_writing(tmp_path: Path, frames: list[int], message: str) -> None:
+    # AviUtl2 に渡すと「rendering_scene_video failed」とだけ返るか、画像の数が合わなくなる（#39 の②）。
+    with pytest.raises(ValueError, match=message):
+        prepare_render(_environment(tmp_path), _project(Effect("my-effect")), frames, tmp_path / "work")
+
+    assert not (tmp_path / "work").exists()
+
+
+def test_first_and_last_frames_of_project_are_accepted(tmp_path: Path) -> None:
+    prepared = prepare_render(
+        _environment(tmp_path), _project(Effect("my-effect")), [0, 9], tmp_path / "work"
+    )
+
+    assert prepared.frames == [0, 9]
+
+
+def test_only_frame_zero_is_accepted_for_project_without_objects(tmp_path: Path) -> None:
+    empty = Project(320, 240, [])
+
+    prepare_render(_environment(tmp_path), empty, [0], tmp_path / "work")
+    with pytest.raises(ValueError, match="範囲（0〜0）の外"):
+        prepare_render(_environment(tmp_path), empty, [1], tmp_path / "work")
+
+
+def test_scripts_not_in_utf8_are_warned_once_per_file(tmp_path: Path) -> None:
+    path = tmp_path / "@multi.anm2"
+    path.write_bytes("@a\n--track@x:幅,0,1,0\n@b\n--track@y:高さ,0,1,0\n".encode("cp932"))
+    environment = Environment(tmp_path / "app", scripts=tuple(read_script_file(path)))
+
+    with pytest.warns(UserWarning, match="UTF-8 として読めない文字があります") as record:
+        pytest_plugin._warn_non_utf8_scripts(environment)
+
+    assert len(record) == 1

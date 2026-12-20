@@ -1,4 +1,5 @@
 from pathlib import Path
+from random import Random
 
 from aviutl2_pyrrhulina import Effect, Project, TimelineObject
 from aviutl2_pyrrhulina.script import (
@@ -251,3 +252,72 @@ def test_effects_without_params_or_scripts_are_not_explained() -> None:
     project = _project(Effect("todo"), Effect("図形", {"サイズ": "1"}))
 
     assert unchecked_param_reasons(project, scripts) == []
+
+
+def test_script_saved_in_shift_jis_is_read_with_reason(tmp_path: Path) -> None:
+    # AviUtl2 も UTF-8 として読むので、Shift_JIS のスクリプトは項目名が文字化けしたまま動く（#39 の②）。
+    path = tmp_path / "sjis.obj2"
+    path.write_bytes(
+        '-- 四角形を描く\n--track@size:サイズ,0,100,50\nobj.load("figure", "四角形")\n'.encode("cp932")
+    )
+
+    [definition] = read_script_file(path)
+
+    assert "UTF-8 として読めない文字があります（1 行目）" in definition.encoding_error
+    assert str(path) in definition.encoding_error
+    assert definition.local_items[0].variable == "size"
+    # 項目名は確かめず、確かめなかった理由として伝える。
+    project = _project(Effect("sjis", {"サイズ": "10"}))
+    assert unknown_param_errors(project, [definition]) == []
+    assert unchecked_param_reasons(project, [definition]) == [
+        f"効果 sjis の項目名は、{_NOT_CHECKED_BEFORE_LAUNCH}{definition.encoding_error}"
+    ]
+
+
+def test_encoding_error_points_to_first_unreadable_line_in_every_section(tmp_path: Path) -> None:
+    path = tmp_path / "@multi.anm2"
+    path.write_bytes(b"@a\n--track@x:X,0,1,0\n@b\n-- \x82\xa0\n")
+
+    definitions = read_script_file(path)
+
+    assert [definition.name for definition in definitions] == ["a@multi", "b@multi"]
+    assert all("（4 行目）" in definition.encoding_error for definition in definitions)
+
+
+def test_utf8_script_with_bom_has_no_encoding_error(tmp_path: Path) -> None:
+    path = tmp_path / "bom.obj2"
+    path.write_bytes("--track@size:サイズ,0,100,50\n".encode("utf-8-sig"))
+
+    [definition] = read_script_file(path)
+
+    assert definition.encoding_error == ""
+    assert definition.param_names == ["サイズ"]
+
+
+def test_very_long_lines_are_read() -> None:
+    long_text = "あ" * 1_000_000
+    definition = _parse(f"--track@size:サイズ{long_text},0,100,50\n-- {long_text}\n--{long_text}\n")
+
+    assert definition.param_names == [f"サイズ{long_text}"]
+    assert definition.unsupported_lines == ()
+
+
+# ファジングで使う文字。設定行の区切りになる文字を多めにして、設定行の形に近い行を作る。
+_FUZZ_CHARACTERS = "--@@::,,||==//\\[]\t \"'a1Zあ\r\x00"
+
+
+def test_random_setting_lines_do_not_raise(tmp_path: Path) -> None:
+    # 種を固定して、失敗したときに同じ入力で再現できるようにする。
+    random = Random(39)
+    for _ in range(3000):
+        lines = [
+            random.choice(["--", "--track@", "--param:", "--select@a:", "@"])
+            + "".join(random.choice(_FUZZ_CHARACTERS) for _ in range(random.randint(0, 24)))
+            for _ in range(random.randint(0, 6))
+        ]
+        for file_name in ("fuzz.obj2", "fuzz.tra2"):
+            parse_script("fuzz", Path(file_name), 1, lines)
+    for index in range(200):
+        path = tmp_path / f"@fuzz{index}.anm2"
+        path.write_bytes(random.randbytes(random.randint(0, 200)))
+        read_script_file(path)

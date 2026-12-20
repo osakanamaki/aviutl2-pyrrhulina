@@ -83,7 +83,17 @@ def load_install_steps(install_json: Path) -> list[InstallStep]:
     手順の配列のほか、カタログのデータと同じ形の {"install": [...]} や
     {"installer": {"install": [...]}} も読める。
     """
-    data = json.loads(install_json.read_text(encoding="utf-8-sig"))
+    try:
+        data = json.loads(install_json.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError as error:
+        raise PackageError(
+            f"インストール手順の JSON を UTF-8 として読めません: {install_json}（{error}）"
+        ) from error
+    except json.JSONDecodeError as error:
+        raise PackageError(
+            f"インストール手順の JSON の書き方が正しくありません: {install_json}"
+            f"（{error.lineno} 行 {error.colno} 文字目: {error.msg}）"
+        ) from error
     if isinstance(data, dict) and "installer" in data:
         data = data["installer"]
     if isinstance(data, dict) and "install" in data:
@@ -138,7 +148,9 @@ def install_package(package: Package, app_dir: Path, data_dir: Path, tmp_dir: Pa
                 with zipfile.ZipFile(source) as archive:
                     # 「..」や絶対パスの項目は、zipfile が展開先の中に収めてくれる。
                     archive.extractall(destination)
-            except (OSError, zipfile.BadZipFile) as error:
+            # 壊れた zip（BadZipFile）のほか、パスワード付き（RuntimeError）や、
+            # zipfile が対応していない圧縮方式（NotImplementedError）も、理由の分かるエラーにする。
+            except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as error:
                 raise PackageError(f"{label}: zip を展開できません: {source}（{error}）") from error
         elif step.action == "copy":
             source = _expand(step.from_, macros, allowed_roots, label)

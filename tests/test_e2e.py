@@ -20,12 +20,19 @@ from aviutl2_pyrrhulina import (
     compare_images,
     create_environment,
     make_thumbnail,
+    prepare_render,
     render,
+    render_prepared,
 )
 from aviutl2_pyrrhulina.effect_items import ITEM_KINDS
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.pytest_plugin import AviUtl2
-from aviutl2_pyrrhulina.runner import JOB_ENV_VAR, hidden_window_startupinfo
+from aviutl2_pyrrhulina.runner import (
+    JOB_ENV_VAR,
+    MAX_PATH_LENGTH,
+    hidden_window_startupinfo,
+    windows_path_length,
+)
 from aviutl2_pyrrhulina.thumbnail import main as thumbnail_main
 
 BASELINES = Path(__file__).parent / "baselines"
@@ -98,9 +105,18 @@ def test_unknown_effect_name_is_reported(aviutl2: AviUtl2) -> None:
         aviutl2.render(_project("squar"), [0])
 
 
-def test_frame_out_of_range_is_reported(aviutl2: AviUtl2) -> None:
-    with pytest.raises(AviUtl2Error, match="rendering_scene_video failed"):
+def test_frame_out_of_range_is_rejected_before_launching(aviutl2: AviUtl2) -> None:
+    with pytest.raises(ValueError, match="範囲（0〜9）の外"):
         aviutl2.render(_project("square"), [1000])
+
+
+def test_frame_out_of_range_is_reported_by_plugin(aviutl2_environment: Environment, tmp_path: Path) -> None:
+    # 確かめを通さずに渡したときの、AviUtl2 側の振る舞い。check_frames で先に止める理由。
+    project_path = tmp_path / "project.aup2"
+    _project("square").write(project_path)
+
+    with pytest.raises(AviUtl2Error, match="rendering_scene_video failed"):
+        render(aviutl2_environment, project_path, [1000], tmp_path / "work")
 
 
 def test_endless_script_reports_the_step_that_timed_out(aviutl2: AviUtl2) -> None:
@@ -481,3 +497,50 @@ def test_script_that_cannot_load_stops_before_rendering(
 
     skipped.assert_outcomes(failed=2)
     assert "ScriptLoadError" not in skipped.stdout.str()
+
+
+# 記号・空白と、cp932（Shift_JIS）に無い文字（アクセント付きの文字・絵文字・ハングル）。
+_UNUSUAL_NAME = "a b&c'(1)%!^,;=+#$@~[x]{y} café 絵😀 한글"
+
+
+@pytest.mark.aviutl2
+@pytest.mark.parametrize("place", ["environment", "script_folder", "work_dir"])
+def test_unusual_characters_in_paths_are_rendered(
+    tmp_path: Path, pytestconfig: pytest.Config, place: str
+) -> None:
+    # パスや Script フォルダの名前に、記号や cp932 に無い文字があっても描ける（#39 の②）。
+    app_dir = Path(pytestconfig.getoption("--aviutl2-app"))
+    environment_root = tmp_path / (_UNUSUAL_NAME if place == "environment" else "env") / "app"
+    script_folder = _UNUSUAL_NAME if place == "script_folder" else "tests"
+    work_dir = tmp_path / (_UNUSUAL_NAME if place == "work_dir" else "work")
+    environment = create_environment(
+        environment_root, app_dir, {script_folder: Path(__file__).parent / "scripts"}
+    )
+
+    prepared = prepare_render(environment, _project("square", {"サイズ": "50.00"}), [0], work_dir)
+    result = render_prepared(environment, prepared)
+
+    assert result.images[0].getbbox() == (135, 95, 185, 145)
+    assert result.log_lines("[SCRIPT] [square] size=50")
+
+
+def _work_dir_whose_longest_path_is(base: Path, length: int, character: str) -> Path:
+    """一番長いパス（job.txt.result.tmp）が、Windows の数え方でちょうど length 文字になる作業フォルダ。"""
+    room = length - windows_path_length(base) - len("\\") - len("\\job.txt.result.tmp")
+    width = windows_path_length(Path(character))
+    return base / (character * (room // width) + "e" * (room % width))
+
+
+@pytest.mark.aviutl2
+@pytest.mark.parametrize("character", ["d", "😀"], ids=["ascii", "emoji"])
+def test_longest_path_at_windows_limit_is_rendered(
+    aviutl2_environment: Environment, tmp_path: Path, character: str
+) -> None:
+    # 上限ちょうど（259 文字）までは描ける。絵文字は 1 文字を 2 文字と数える（#39 の②）。
+    work_dir = _work_dir_whose_longest_path_is(tmp_path, MAX_PATH_LENGTH, character)
+    assert windows_path_length(Path(f"{work_dir}\\job.txt.result.tmp")) == MAX_PATH_LENGTH
+
+    prepared = prepare_render(aviutl2_environment, _project("square", {"サイズ": "50.00"}), [0], work_dir)
+    result = render_prepared(aviutl2_environment, prepared)
+
+    assert result.images[0].getbbox() == (135, 95, 185, 145)

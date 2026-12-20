@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from PIL import Image
 
-from aviutl2_pyrrhulina.compare import ImageComparison
+from aviutl2_pyrrhulina.compare import ComparisonStatus, ImageComparison
 from aviutl2_pyrrhulina.thumbnail import save_animation, shrink
 
 # 一覧で動きを見るためのアニメーションの大きさ（長い辺）。描画結果が大きくても一覧を軽く保つため。
@@ -250,8 +250,11 @@ def _comparison_html(comparison: ImageComparison, base_dir: Path) -> str:
     version_note = ""
     if not comparison.passed and comparison.version_changed:
         version_note = f'<p class="status-ng">{_text(comparison.version_note())}</p>'
+    if comparison.read_error is not None:
+        version_note += f'<p class="status-ng">{_text(comparison.read_error)}</p>'
     figures = []
-    if comparison.baseline_path.exists():
+    # 読めない基準画像は、ブラウザでも表示できないので載せない（理由は上の read_error で伝える）。
+    if comparison.baseline_path.exists() and comparison.status != ComparisonStatus.BROKEN_BASELINE:
         figures.append(_figure(comparison.baseline_path, "基準画像", base_dir))
     if comparison.actual_path != comparison.baseline_path:
         figures.append(_figure(comparison.actual_path, "今回", base_dir))
