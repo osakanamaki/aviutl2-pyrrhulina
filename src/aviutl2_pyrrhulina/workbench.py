@@ -34,6 +34,10 @@ from aviutl2_pyrrhulina.script import ScriptDefinition, unchecked_param_reasons,
 MAX_FRAMES = 16
 # 時間切れまでの秒数の上限。AI が大きな値を渡しても、サーバーが長く止まらないようにする。
 MAX_TIMEOUT_SECONDS = 300
+# 描画結果を残す回数。直す前と後を比べられるよう何回分か残すが、ディスクが膨らまないようにする。
+MAX_KEPT_RENDERS = 20
+# 描画結果のフォルダの名前（6 桁以上の連番）。古いものを消すときは、この形のフォルダだけを消す。
+_RENDER_FOLDER_NAME = re.compile(r"^[0-9]{6,}$")
 # 基準画像の名前に使える文字（英数字・漢字・かなと「_」「-」）。パスの区切りや「..」を通さない。
 _BASELINE_NAME = re.compile(r"^[\w\-]{1,64}$")
 
@@ -64,6 +68,8 @@ class RenderReport:
     """描画した結果。ログにエラーがあっても、AI が画像と一緒に見られるよう、例外にせずに返す。"""
 
     result: RenderResult
+    # 今回のプロジェクト・画像・ログを置いたフォルダ。
+    render_dir: Path
     # 描いた後に、AviUtl2 が認識した設定項目で確かめた間違い。
     param_errors: list[str]
     # 項目名を確かめられなかった効果と、その理由。
@@ -98,10 +104,11 @@ class Workbench:
         self._show_window = show_window
         self._lock = threading.Lock()
         self._last_result: RenderResult | None = None
+        self._last_render_dir: Path | None = None
 
     @property
     def render_dir(self) -> Path:
-        """最後に描いたプロジェクト・画像・ログを置くフォルダ。描くたびに作り直す。"""
+        """描いたプロジェクト・画像・ログを、1 回ごとに連番のフォルダ（000001 など）に分けて置くフォルダ。"""
         return self._work_dir / "render"
 
     def scripts(self) -> list[ScriptDefinition]:
@@ -153,11 +160,12 @@ class Workbench:
                 raise ValueError("\n".join(static_check.param_errors))
             # 前の描画結果を、今回のものと取り違えないようにする。
             self._last_result = None
-            shutil.rmtree(self.render_dir, ignore_errors=True)
+            render_dir = self._next_render_dir()
             # 確かめられなかった効果は static_check で返すので、警告としては出さない。
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                prepared = prepare_render(environment, project, frames, self.render_dir, selected=selected)
+                prepared = prepare_render(environment, project, frames, render_dir, selected=selected)
+            self._remove_old_renders()
             result = render_prepared(
                 environment,
                 prepared,
@@ -168,12 +176,13 @@ class Workbench:
                 check_after_render=False,
             )
             self._last_result = result
+            self._last_render_dir = render_dir
             param_errors = []
             try:
                 check_rendered_params(prepared, result)
             except ValueError as error:
                 param_errors = str(error).splitlines()
-            return RenderReport(result, param_errors, static_check.unchecked_reasons)
+            return RenderReport(result, render_dir, param_errors, static_check.unchecked_reasons)
 
     def effect_items(self, effect_names: Sequence[str]) -> dict[str, tuple[EffectItem, ...]]:
         """AviUtl2 が認識した、効果の設定項目を読む（本体の効果も読める）。
@@ -238,6 +247,7 @@ class Workbench:
             if not 0 <= tolerance <= 255:
                 raise ValueError(f"tolerance は 0〜255 にしてください: {tolerance}")
             result = self._require_last_result()
+            assert self._last_render_dir is not None  # 描画結果と一緒に決まる
             if frame not in result.images:
                 raise ValueError(f"最後の描画に、フレーム {frame} はありません: {sorted(result.images)}")
             baseline_path = self._baseline_dir / f"{baseline_name}.png"
@@ -245,7 +255,7 @@ class Workbench:
             if baseline_path.resolve().parent != self._baseline_dir:
                 raise ValueError(f"基準画像のフォルダの外は指定できません: {baseline_name!r}")
             image: Image.Image = result.images[frame]
-            evidence_dir = self.render_dir / "compare" / baseline_name
+            evidence_dir = self._last_render_dir / "compare" / baseline_name
             previous = None
             if update and baseline_path.exists():
                 if not overwrite:
@@ -295,6 +305,28 @@ class Workbench:
 
     def _new_environment(self) -> Environment:
         return self._environment_factory(self._work_dir / "app")
+
+    def _render_folders(self) -> list[Path]:
+        """残っている描画結果のフォルダ（古い順）。"""
+        if not self.render_dir.is_dir():
+            return []
+        folders = [
+            path
+            for path in self.render_dir.iterdir()
+            if path.is_dir() and _RENDER_FOLDER_NAME.fullmatch(path.name)
+        ]
+        return sorted(folders, key=lambda path: int(path.name))
+
+    def _next_render_dir(self) -> Path:
+        """次の描画結果を置くフォルダ。サーバーを起動し直しても、残っている番号の続きにする。"""
+        folders = self._render_folders()
+        number = int(folders[-1].name) + 1 if folders else 1
+        return self.render_dir / f"{number:06d}"
+
+    def _remove_old_renders(self) -> None:
+        """新しいほうから MAX_KEPT_RENDERS 回分だけ残して、古い描画結果を消す。"""
+        for folder in self._render_folders()[:-MAX_KEPT_RENDERS]:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def _require_last_result(self) -> RenderResult:
         if self._last_result is None:

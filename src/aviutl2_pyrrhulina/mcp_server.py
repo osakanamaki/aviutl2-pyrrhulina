@@ -33,7 +33,13 @@ from aviutl2_pyrrhulina.lua_check import ScriptLoadError
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject
 from aviutl2_pyrrhulina.runner import AviUtl2Error
 from aviutl2_pyrrhulina.skill import write_skill
-from aviutl2_pyrrhulina.workbench import MAX_FRAMES, MAX_TIMEOUT_SECONDS, RenderReport, Workbench
+from aviutl2_pyrrhulina.workbench import (
+    MAX_FRAMES,
+    MAX_KEPT_RENDERS,
+    MAX_TIMEOUT_SECONDS,
+    RenderReport,
+    Workbench,
+)
 
 # AI に返すログの上限。スクリプトが大量に print しても、AI への入力があふれないようにする。
 MAX_LOG_LINES = 200
@@ -75,6 +81,8 @@ project を検証用の AviUtl2 で描き、各フレームの画像（PNG）と
 
 frames は描くフレーム番号（{MAX_FRAMES} 個まで）。
 selected_index を渡すと、objects のその番号のオブジェクトを選択して、プレビューとして描く。
+描画結果（プロジェクト・PNG・ログ）は、呼び出しごとに render_dir のフォルダに分けて残す
+（新しいほうから {MAX_KEPT_RENDERS} 回分）。前の描画と比べるときは、前の結果の frames のパスを使う。
 timeout は秒（{MAX_TIMEOUT_SECONDS} まで）。過ぎたら AviUtl2 を止めてエラーを返す。
 AviUtl2 がダイアログを出して止まったときは、その文言をエラーで返す。
 ログにスクリプトのエラーがあっても画像は返し、log_errors に載せる（先頭の {MAX_LOG_ERRORS} 行まで。
@@ -259,6 +267,7 @@ def _render_summary(report: RenderReport) -> str:
     log_errors = report.log_errors[:MAX_LOG_ERRORS]
     summary = {
         "app_version": result.app_version,
+        "render_dir": str(report.render_dir),
         "frames": {str(frame): str(path) for frame, path in sorted(result.image_paths.items())},
         "render_ms": {str(frame): ms for frame, ms in sorted(result.render_ms.items())},
         "log_errors": [_shorten_line(line) for line in log_errors],

@@ -34,7 +34,7 @@ from aviutl2_pyrrhulina.mcp_server import (
 from aviutl2_pyrrhulina.project import Project
 from aviutl2_pyrrhulina.runner import AviUtl2Error
 from aviutl2_pyrrhulina.script import read_scripts
-from aviutl2_pyrrhulina.workbench import MAX_FRAMES, Workbench
+from aviutl2_pyrrhulina.workbench import MAX_FRAMES, MAX_KEPT_RENDERS, Workbench
 
 SCRIPTS_DIR = Path(__file__).parent / "scripts"
 
@@ -207,7 +207,45 @@ def test_render_stops_before_launching_when_param_is_unknown(tmp_path: Path) -> 
 
     assert result.is_error
     assert "大きさ" in _texts(result)[0]
-    assert not (workbench.render_dir / "aviutl2.log").exists()
+    assert not workbench.render_dir.exists()
+
+
+def test_previous_render_is_kept(tmp_path: Path) -> None:
+    arguments = {"project": _PROJECT, "frames": [0]}
+    first = _summary(_call(_workbench(tmp_path, Scenario(color=(255, 0, 0, 255))), "render", arguments))
+    # サーバーを起動し直しても（Workbench を作り直しても）、前の番号の続きになる。
+    second = _summary(_call(_workbench(tmp_path, Scenario(color=(0, 0, 255, 255))), "render", arguments))
+
+    assert [Path(summary["render_dir"]).name for summary in (first, second)] == ["000001", "000002"]
+    for summary, color in ((first, (255, 0, 0, 255)), (second, (0, 0, 255, 255))):
+        assert Path(summary["frames"]["0"]).parent == Path(summary["render_dir"])
+        with Image.open(summary["frames"]["0"]) as image:
+            assert image.getpixel((0, 0)) == color
+
+
+def test_failed_render_is_kept_with_its_log(tmp_path: Path) -> None:
+    workbench = _workbench(tmp_path, Scenario(end="no_result"))
+
+    assert _call(workbench, "render", {"project": _PROJECT, "frames": [0]}).is_error
+
+    assert (workbench.render_dir / "000001" / "aviutl2.log").exists()
+
+
+def test_old_renders_are_removed_but_other_folders_are_kept(tmp_path: Path) -> None:
+    workbench = _workbench(tmp_path)
+    for number in range(1, MAX_KEPT_RENDERS + 3):
+        (workbench.render_dir / f"{number:06d}").mkdir(parents=True)
+    # 利用者が置いたかもしれないものは、消さない。
+    (workbench.render_dir / "000001-メモ").mkdir()
+
+    _call(workbench, "render", {"project": _PROJECT, "frames": [0]})
+
+    names = sorted(path.name for path in workbench.render_dir.iterdir())
+    newest = MAX_KEPT_RENDERS + 3
+    assert names == [
+        "000001-メモ",
+        *(f"{number:06d}" for number in range(newest - MAX_KEPT_RENDERS + 1, newest + 1)),
+    ]
 
 
 @pytest.mark.parametrize(
