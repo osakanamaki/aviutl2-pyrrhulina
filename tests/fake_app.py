@@ -37,6 +37,8 @@ class Scenario:
     # "hang": 結果を書かずに止まる。"dialog": 起動してすぐダイアログを出して止まる。
     # "no_log": ログを書かずに、結果を書いて終了する。
     end: str = "normal"
+    # わざと起こす障害（fake_aviutl2.py の FAULTS にある名前）。空なら何も壊さない（#39 の③）。
+    fault: str = ""
     dialog_title: str = "AviUtl ExEdit2"
     dialog_text: str = ""
 

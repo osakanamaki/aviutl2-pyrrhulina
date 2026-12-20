@@ -1,3 +1,4 @@
+import stat
 import time
 from pathlib import Path
 
@@ -44,3 +45,26 @@ def test_undeletable_environment_is_reported_clearly(tmp_path: Path, monkeypatch
     # Windows では、開いているファイルは消せない（AviUtl2 が起動したままの状態に相当）。
     with (created.data_dir / "module.ini").open(), pytest.raises(RuntimeError, match="消せませんでした"):
         create_environment(root, tmp_path / "installed", {})
+
+
+def test_app_file_that_cannot_be_overwritten_is_reported(tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    create_environment(root, _fake_app(tmp_path), {})
+    # 起動したままの aviutl2.exe などは、上書きできない（読み取り専用のファイルで代える）。
+    (root / "aviutl2.exe").chmod(stat.S_IREAD)
+    try:
+        with pytest.raises(RuntimeError, match="検証用の環境を作れませんでした") as error:
+            create_environment(root, tmp_path / "installed", {})
+    finally:
+        (root / "aviutl2.exe").chmod(stat.S_IWRITE)
+
+    assert "aviutl2.exe" in str(error.value)
+    create_environment(root, tmp_path / "installed", {})
+
+
+def test_environment_folder_that_cannot_be_created_is_reported(tmp_path: Path) -> None:
+    root = tmp_path / "app"
+    root.write_bytes(b"")
+
+    with pytest.raises(RuntimeError, match="検証用の環境を作れませんでした"):
+        create_environment(root, _fake_app(tmp_path), {})

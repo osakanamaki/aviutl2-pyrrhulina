@@ -1,18 +1,19 @@
 """AviUtl2 を起動し、検証用プラグインにフレームを描画させて結果を受け取る。"""
 
+import contextlib
 import os
 import re
 import struct
 import subprocess
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
 
 from aviutl2_pyrrhulina.dialog import Dialog, find_dialogs
-from aviutl2_pyrrhulina.effect_items import EffectItem, read_items_files
+from aviutl2_pyrrhulina.effect_items import EffectItem, parse_items_file
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.project import PreviewTarget
 
@@ -53,8 +54,22 @@ DIALOG_GRACE_SECONDS = 2.0
 _SW_HIDE = 0
 
 
+# 検証用プラグインが書く画像の先頭（int32 の 幅・高さ・1 行のバイト数）。この後ろに RGBA の画素が続く。
+_RAW_IMAGE_HEADER = struct.Struct("<3i")
+_RGBA_BYTES = 4
+
+
 class AviUtl2Error(Exception):
     pass
+
+
+@contextlib.contextmanager
+def file_errors_as_aviutl2_error(description: str, path: Path) -> Generator[None]:
+    """ファイルを扱えなかったときの例外を、何をしようとしたかとパスの入った AviUtl2Error にする。"""
+    try:
+        yield
+    except OSError as error:
+        raise AviUtl2Error(f"{description}: {path}（{type(error).__name__}: {error}）") from error
 
 
 def work_paths(work_dir: Path, frames: Sequence[int]) -> list[Path]:
@@ -178,8 +193,12 @@ def render(
     result_path = Path(f"{job_path}.result")
     # 長すぎると、AviUtl2 が結果を書けずに終了し、原因の分からないエラーになる。起動する前に確かめる。
     check_path_lengths([project_path, *work_paths(work_dir, frames)])
-    work_dir.mkdir(parents=True, exist_ok=True)
-    result_path.unlink(missing_ok=True)
+    with file_errors_as_aviutl2_error("作業フォルダに書き込めません", work_dir):
+        work_dir.mkdir(parents=True, exist_ok=True)
+    # 前の描画が途中で止まると、画像などが残る。今回の結果と取り違えないよう、起動する前に消す。
+    for old_path in [result_path, *raw_paths.values(), *items_paths.values()]:
+        with file_errors_as_aviutl2_error("前の描画のファイルを消せません", old_path):
+            old_path.unlink(missing_ok=True)
     plugin_timeout = max(timeout - _PLUGIN_MARGIN_SECONDS, timeout / 2)
     job_lines = [
         f"timeout\t{round(plugin_timeout * 1000)}",
@@ -194,38 +213,49 @@ def render(
         job_lines += [
             f"preview\t{frame}\t{preview.marker_layer}\t{path}" for frame, path in raw_paths.items()
         ]
-    job_path.write_text("\n".join(job_lines) + "\n", encoding="utf-8")
+    with file_errors_as_aviutl2_error("作業フォルダに書き込めません", work_dir):
+        job_path.write_text("\n".join(job_lines) + "\n", encoding="utf-8")
 
     logs_before = set(environment.log_dir.glob("*.log"))
-    process = subprocess.Popen(
-        environment.command_line(project_path),
-        cwd=environment.root,
-        env={**os.environ, JOB_ENV_VAR: str(job_path)},
-        startupinfo=None if show_window else hidden_window_startupinfo(),
-    )
+    command_line = environment.command_line(project_path)
+    with file_errors_as_aviutl2_error("AviUtl2 を起動できません", Path(command_line[0])):
+        process = subprocess.Popen(
+            command_line,
+            cwd=environment.root,
+            env={**os.environ, JOB_ENV_VAR: str(job_path)},
+            startupinfo=None if show_window else hidden_window_startupinfo(),
+        )
     timed_out, dialog = wait_for_exit(process, timeout)
+    if not work_dir.is_dir():
+        # 時間切れなどで止めたときは、その理由も一緒に伝える。
+        reasons = [
+            f"作業フォルダが、描いている間に消えました: {work_dir}",
+            *_forced_stop_errors(timed_out, dialog, timeout),
+            f"AviUtl2 のログ: {environment.log_dir}",
+        ]
+        raise AviUtl2Error("\n".join(reasons))
 
     # AviUtl2 のログは Shift_JIS で書かれる。
     new_logs = sorted(set(environment.log_dir.glob("*.log")) - logs_before)
-    log = "".join(path.read_text(encoding="cp932", errors="replace") for path in new_logs)
+    with file_errors_as_aviutl2_error("AviUtl2 のログを読めません", environment.log_dir):
+        log = "".join(path.read_text(encoding="cp932", errors="replace") for path in new_logs)
     log_path = work_dir / "aviutl2.log"
-    log_path.write_text(log, encoding="utf-8")
+    with file_errors_as_aviutl2_error("作業フォルダに書き込めません", log_path):
+        log_path.write_text(log, encoding="utf-8")
 
     # 描画が終わらないときは、プラグインが結果を書いた後も AviUtl2 が閉じない。
     # その場合も、どの手順で止まったかを伝えられるよう、結果を先に読む。
     errors = []
     if result_path.exists():
-        errors = _result_errors(job_lines, result_path.read_text(encoding="utf-8"))
+        errors = _read_result_errors(job_lines, result_path)
     elif not timed_out and dialog is None:
-        errors = ["AviUtl2 が結果を書かずに終了しました（異常終了の可能性）"]
+        errors = [
+            "AviUtl2 が結果を書かずに終了しました"
+            f"（異常終了の可能性。終了コード {_exit_code_text(process.returncode)}）"
+        ]
         # 結果ファイルを書けなかったときは、検証用プラグインがその理由をログに残している。
         errors += [line for line in log.splitlines() if _RESULT_NOT_WRITTEN in line]
-    if timed_out:
-        errors.append(f"AviUtl2 が {timeout} 秒以内に終了しなかったので、強制終了しました")
-        if dialog is not None:
-            errors.append("そのとき表示されていたダイアログ:\n" + dialog.describe())
-    elif dialog is not None:
-        errors.append("AviUtl2 がダイアログを出して止まったので、強制終了しました:\n" + dialog.describe())
+    errors += _forced_stop_errors(timed_out, dialog, timeout)
     if _VERSION_NOT_SUPPORTED in log or (dialog is not None and dialog.contains(_VERSION_NOT_SUPPORTED)):
         # 本体が古いと、AviUtl2 はダイアログを出して止まる。原因が分かるよう先頭に出す。
         errors.insert(
@@ -244,11 +274,15 @@ def render(
     for frame, raw_path in raw_paths.items():
         images[frame] = _read_raw_image(raw_path)
         image_paths[frame] = raw_path.with_suffix(".png")
-        images[frame].save(image_paths[frame])
-        raw_path.unlink()
+        with file_errors_as_aviutl2_error("作業フォルダに書き込めません", image_paths[frame]):
+            images[frame].save(image_paths[frame])
+        # 画像はもう読めているので、ウイルス対策ソフトなどが掴んでいて消せなくても、失敗にしない。
+        # 残ったものは、次に描く前に消す。
+        with contextlib.suppress(OSError):
+            raw_path.unlink()
     rendered_ms = parse_render_ms(log)
     render_ms = {frame: rendered_ms[frame] for frame in raw_paths if frame in rendered_ms}
-    result = RenderResult(images, log, image_paths, render_ms, read_items_files(items_paths))
+    result = RenderResult(images, log, image_paths, render_ms, _read_effect_items(items_paths))
     unexpected = [
         line for line in result.log_errors if not any(ignored in line for ignored in ignore_log_errors)
     ]
@@ -273,7 +307,16 @@ def wait_for_exit(process: subprocess.Popen, timeout: float) -> tuple[bool, Dial
 
     ダイアログが DIALOG_GRACE_SECONDS 出たままなら、制限時間を待たずに止める。
     時間切れか、ダイアログで止めたときは、process を強制終了してから返す。
+    待っている間に例外（Ctrl+C など）が起きたときも、process を残さないよう、強制終了してから例外を伝える。
     """
+    try:
+        return _wait_until_exit_or_stuck(process, timeout)
+    except BaseException:
+        _kill(process)
+        raise
+
+
+def _wait_until_exit_or_stuck(process: subprocess.Popen, timeout: float) -> tuple[bool, Dialog | None]:
     deadline = time.monotonic() + timeout
     # ダイアログのハンドルと、最初に見つけた時刻。
     first_seen: dict[int, float] = {}
@@ -329,6 +372,50 @@ def parse_app_version(log: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _forced_stop_errors(timed_out: bool, dialog: Dialog | None, timeout: float) -> list[str]:
+    """AviUtl2 を強制終了したときの理由。自分で終了したとき（時間切れでもダイアログでもない）は空。"""
+    if timed_out:
+        errors = [f"AviUtl2 が {timeout} 秒以内に終了しなかったので、強制終了しました"]
+        if dialog is not None:
+            errors.append("そのとき表示されていたダイアログ:\n" + dialog.describe())
+        return errors
+    if dialog is not None:
+        return ["AviUtl2 がダイアログを出して止まったので、強制終了しました:\n" + dialog.describe()]
+    return []
+
+
+def _exit_code_text(exit_code: int) -> str:
+    """終了コード。Windows が異常終了のときに付ける値（0xC0000005 など）は、調べやすい 16 進数にする。"""
+    return f"0x{exit_code:08X}" if exit_code >= 0x80000000 else str(exit_code)
+
+
+def _read_result_errors(job_lines: Sequence[str], result_path: Path) -> list[str]:
+    """プラグインの結果ファイルを読み、失敗した命令を取り出す。"""
+    with file_errors_as_aviutl2_error("検証用プラグインの結果を読めません", result_path):
+        data = result_path.read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise AviUtl2Error(f"検証用プラグインの結果を読めません: {result_path}（{error}）") from error
+    return _result_errors(job_lines, text)
+
+
+def _read_effect_items(items_paths: Mapping[str, Path]) -> dict[str, tuple[EffectItem, ...]]:
+    """効果の名前と、検証用プラグインが書いた項目のファイルから、項目の一覧を読む。"""
+    effect_items = {}
+    for name, path in items_paths.items():
+        with file_errors_as_aviutl2_error(f"効果 {name} の設定項目を読めません", path):
+            data = path.read_bytes()
+        try:
+            effect_items[name] = parse_items_file(data.decode("utf-8"))
+        except ValueError as error:
+            # UTF-8 でない（UnicodeDecodeError）か、行が「名前<TAB>番号」の形でない。
+            raise AviUtl2Error(
+                f"効果 {name} の設定項目を読めません（ファイルが壊れています）: {path}（{error}）"
+            ) from error
+    return effect_items
+
+
 def _result_errors(job_lines: Sequence[str], result_text: str) -> list[str]:
     """プラグインの結果ファイル（命令と同じ順に 1 行ずつ）から、失敗した命令を取り出す。"""
     results = [line.split("\t") for line in result_text.splitlines()]
@@ -344,6 +431,22 @@ def _result_errors(job_lines: Sequence[str], result_text: str) -> list[str]:
 
 
 def _read_raw_image(path: Path) -> Image.Image:
-    data = path.read_bytes()
-    width, height, pitch = struct.unpack_from("<3i", data)
-    return Image.frombuffer("RGBA", (width, height), data[12:], "raw", "RGBA", pitch, 1).copy()
+    """検証用プラグインが書いた画像を読む。無い・途中で切れているときは AviUtl2Error にする。"""
+    description = "描画した画像を読めません"
+    with file_errors_as_aviutl2_error(description, path):
+        data = path.read_bytes()
+    if len(data) < _RAW_IMAGE_HEADER.size:
+        raise AviUtl2Error(f"{description}: {path}（途中で切れています。{len(data)} バイト）")
+    width, height, pitch = _RAW_IMAGE_HEADER.unpack_from(data)
+    if width < 1 or height < 1 or pitch < width * _RGBA_BYTES:
+        raise AviUtl2Error(
+            f"{description}: {path}"
+            f"（大きさが正しくありません。幅 {width}、高さ {height}、1 行 {pitch} バイト）"
+        )
+    expected_size = _RAW_IMAGE_HEADER.size + pitch * height
+    if len(data) < expected_size:
+        raise AviUtl2Error(
+            f"{description}: {path}（途中で切れています。{expected_size} バイトのはずが {len(data)} バイト）"
+        )
+    pixels = data[_RAW_IMAGE_HEADER.size :]
+    return Image.frombuffer("RGBA", (width, height), pixels, "raw", "RGBA", pitch, 1).copy()

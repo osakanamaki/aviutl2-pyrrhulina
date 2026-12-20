@@ -85,7 +85,7 @@ def test_work_dir_just_within_limit_is_not_rejected_by_length(tmp_path: Path) ->
     environment = Environment(tmp_path / "no-such-app")
 
     # 長さの検査は通り、存在しない aviutl2.exe を起動しようとして失敗する。
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(AviUtl2Error, match="AviUtl2 を起動できません"):
         render(environment, tmp_path / "project.aup2", [0], work_dir)
 
 
