@@ -25,7 +25,7 @@ from aviutl2_pyrrhulina.compare import ImageComparison, compare_images
 from aviutl2_pyrrhulina.effect_items import EffectItem
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.lua_check import LuaUnavailableError, ScriptLoadError, check_scripts
-from aviutl2_pyrrhulina.prepare import check_rendered_params, prepare_render, render_prepared
+from aviutl2_pyrrhulina.prepare import check_frames, check_rendered_params, prepare_render, render_prepared
 from aviutl2_pyrrhulina.project import Effect, Project, TimelineObject
 from aviutl2_pyrrhulina.runner import AviUtl2Error, RenderResult, render
 from aviutl2_pyrrhulina.script import ScriptDefinition, unchecked_param_reasons, unknown_param_errors
@@ -132,13 +132,13 @@ class Workbench:
     ) -> RenderReport:
         """project を描く。selected_index を渡すと、そのオブジェクトを選択してプレビューとして描く。
 
-        起動する前に分かる間違い（項目名、読み込めないスクリプト）は、起動せずに例外にする。
+        起動する前に分かる間違い（フレーム番号、項目名、読み込めないスクリプト）は、起動せずに例外にする。
         AviUtl2 が止まったとき（ダイアログ、時間切れ、結果なし）は AviUtl2Error。
         """
-        if not frames:
-            raise ValueError("描くフレームを 1 つ以上指定してください")
         if len(frames) > MAX_FRAMES:
             raise ValueError(f"1 回で描けるのは {MAX_FRAMES} フレームまでです（{len(frames)} フレーム）")
+        # prepare_render でも確かめるが、そこで止まると、前の描画結果を手放した後になる。
+        check_frames(project, frames)
         if not 0 < timeout <= MAX_TIMEOUT_SECONDS:
             raise ValueError(f"timeout は 0 より大きく {MAX_TIMEOUT_SECONDS} 以下にしてください: {timeout}")
         selected = None

@@ -16,6 +16,7 @@ AviUtl2 2.1.20 で実測した動き（lua.txt の「設定項目」も参照）
   .aup2 では、動かすトラックバーの値の後ろに「0,100,移動方法,0|設定値1,設定値2」と、定義した順に書く。
 """
 
+import codecs
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -177,9 +178,10 @@ def _read_utf8(path: Path) -> tuple[str, str]:
 
     読めない文字があっても止めずに「\ufffd」に置き換えて読み、説明に最初の行番号を入れる。
     """
-    data = path.read_bytes()
+    # 読めない文字の位置（error.start）と行の数え方がずれないよう、BOM を先に外す。
+    data = path.read_bytes().removeprefix(codecs.BOM_UTF8)
     try:
-        return data.decode("utf-8-sig"), ""
+        return data.decode("utf-8"), ""
     except UnicodeDecodeError as error:
         line_number = data[: error.start].count(b"\n") + 1
         message = (
@@ -187,7 +189,7 @@ def _read_utf8(path: Path) -> tuple[str, str]:
             f"AviUtl2 も UTF-8 として読むので、項目名や文字列が文字化けします。"
             f"UTF-8 で保存し直してください: {path}"
         )
-        return data.decode("utf-8-sig", errors="replace"), message
+        return data.decode("utf-8", errors="replace"), message
 
 
 def parse_script(name: str, path: Path, first_line: int, lines: Sequence[str]) -> ScriptDefinition:

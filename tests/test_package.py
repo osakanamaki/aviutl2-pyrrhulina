@@ -1,5 +1,7 @@
 import json
+import lzma
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -295,6 +297,27 @@ def _broken_archive(tmp_path: Path, damage: str) -> Path:
         data = _set_member_header(data, 8, 10, 99)
     archive.write_bytes(data)
     return archive
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_DEFLATED, zipfile.ZIP_LZMA], ids=["deflate", "lzma"])
+def test_archive_with_broken_compressed_data_is_reported(tmp_path: Path, compression: int) -> None:
+    # 目次は正しく、圧縮データだけが壊れている。zipfile は zlib や lzma の例外をそのまま出す。
+    name = "a.auf2"
+    archive = tmp_path / "my-package.zip"
+    with zipfile.ZipFile(archive, "w", compression) as file:
+        file.writestr(name, b"plugin" * 500)
+    data = bytearray(archive.read_bytes())
+    # 圧縮データは、ローカルヘッダー（30 バイト）と名前の後ろから始まる。
+    # LZMA では、その先頭の 9 バイトは設定なので、その後ろを壊す。
+    broken_position = 30 + len(name) + (10 if compression == zipfile.ZIP_LZMA else 0)
+    data[broken_position] ^= 0xFF
+    archive.write_bytes(data)
+
+    with pytest.raises(PackageError, match="zip を展開できません") as error:
+        _install(tmp_path, archive, _steps(*_DOWNLOAD_AND_EXTRACT))
+
+    assert isinstance(error.value.__cause__, (zlib.error, lzma.LZMAError))
+    assert "my-package.zip" in str(error.value)
 
 
 @pytest.mark.parametrize("damage", ["empty", "not_zip", "truncated", "encrypted", "unknown_compression"])

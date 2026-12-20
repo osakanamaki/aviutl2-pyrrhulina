@@ -7,6 +7,7 @@ pytest の fixture（pytest_plugin.AviUtl2.render）も、pytest 以外の呼び
 """
 
 import warnings
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,7 +92,7 @@ def check_frames(project: Project, frames: Sequence[int]) -> None:
     """
     if not frames:
         raise ValueError("描くフレームを 1 つ以上指定してください")
-    duplicated = sorted({frame for frame in frames if frames.count(frame) > 1})
+    duplicated = sorted(frame for frame, count in Counter(frames).items() if count > 1)
     if duplicated:
         raise ValueError(f"同じフレームが重ねて指定されています: {duplicated}")
     last_frame = max((timeline_object.end for timeline_object in project.objects), default=0)

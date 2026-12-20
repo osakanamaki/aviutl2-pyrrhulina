@@ -294,6 +294,16 @@ def test_utf8_script_with_bom_has_no_encoding_error(tmp_path: Path) -> None:
     assert definition.param_names == ["サイズ"]
 
 
+def test_encoding_error_line_is_correct_with_bom(tmp_path: Path) -> None:
+    # BOM の 3 バイトの分だけ位置がずれると、1 つ前の行を指してしまう。
+    path = tmp_path / "bom.obj2"
+    path.write_bytes(b"\xef\xbb\xbf-- ok\n-- ok\n\x82\xa0\n")
+
+    [definition] = read_script_file(path)
+
+    assert "（3 行目）" in definition.encoding_error
+
+
 def test_very_long_lines_are_read() -> None:
     long_text = "あ" * 1_000_000
     definition = _parse(f"--track@size:サイズ{long_text},0,100,50\n-- {long_text}\n--{long_text}\n")

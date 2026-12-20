@@ -292,6 +292,17 @@ def test_render_rejects_bad_arguments(tmp_path: Path, arguments: dict[str, Any],
     assert message in _texts(result)[0]
 
 
+@pytest.mark.parametrize("frames", [[], [10], [0, 0]], ids=["empty", "after_end", "duplicated"])
+def test_unusable_frames_keep_previous_render(tmp_path: Path, frames: list[int]) -> None:
+    # 起動する前に分かる間違いなので、前の描画結果は手放さず、ログを読める（#67 のレビュー）。
+    workbench = _workbench(tmp_path)
+    _summary(_call(workbench, "render", {"project": _PROJECT, "frames": [0]}))
+
+    assert _call(workbench, "render", {"project": _PROJECT, "frames": frames}).is_error
+
+    assert _value(_call(workbench, "read_log"))["lines"]
+
+
 def test_render_reports_dialog_text(tmp_path: Path) -> None:
     scenario = Scenario(end="dialog", dialog_text="スクリプトの読み込みに失敗しました")
 
