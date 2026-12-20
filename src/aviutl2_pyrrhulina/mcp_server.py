@@ -15,6 +15,8 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+from PIL import Image as PillowImage
+from PIL import ImageDraw
 from pydantic import BaseModel, Field
 
 try:
@@ -60,6 +62,10 @@ _RUNS_SCRIPTS = ToolAnnotations(read_only_hint=False, destructive_hint=True)
 # 基準画像を置き換えることがある。
 _WRITES_BASELINES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
+# 会話に返す画像の背景にする市松模様。白い図形も黒い図形も見えるよう、中間の明るさの灰色 2 色にする。
+_CHECKER_COLORS = ((96, 96, 96, 255), (144, 144, 144, 255))
+_CHECKER_SIZE = 16
+
 _INSTRUCTIONS = """\
 AviUtl2 のスクリプトを、普段の AviUtl2 から切り離した検証用の環境で描いて確かめるためのサーバーです。
 描くたびに AviUtl2 を起動し直すので、スクリプトを直したらそのまま render を呼べば反映されます。
@@ -87,6 +93,10 @@ timeout は秒（{MAX_TIMEOUT_SECONDS} まで）。過ぎたら AviUtl2 を止�
 AviUtl2 がダイアログを出して止まったときは、その文言をエラーで返す。
 ログにスクリプトのエラーがあっても画像は返し、log_errors に載せる（先頭の {MAX_LOG_ERRORS} 行まで。
 省いた行の数は log_errors_omitted）。
+返す画像は、透明な部分が見分けられるよう、灰色の市松模様に重ねてある（模様は描画結果ではない）。
+frames のパスにある PNG は、透明のままの描画結果。
+bbox は、フレームごとの透明でない部分の範囲 [左, 上, 右, 下]（ピクセル。画像の左上が 0,0 で、
+幅は 右 - 左、高さは 下 - 上）。すべて透明なら null。図形の位置や大きさは、画像から測らずにこれで調べる。
 スクリプト（Lua）を実行するので、信頼できないスクリプトが置かれているときは、先に利用者に確かめる。"""
 
 _READ_LOG_DESCRIPTION = f"""\
@@ -204,9 +214,9 @@ def build_server(workbench: Workbench) -> MCPServer:
                 project.to_project(), frames, selected_index=selected_index, timeout=timeout
             )
         contents: list[str | Image] = [_render_summary(report)]
-        for frame, path in sorted(report.result.image_paths.items()):
+        for frame in sorted(report.result.images):
             contents.append(f"フレーム {frame}:")
-            contents.append(Image(path=path))
+            contents.append(Image(data=_visible_png(report.result.images[frame]), format="png"))
         return contents
 
     @server.tool(description=_READ_LOG_DESCRIPTION, annotations=_READ_ONLY)
@@ -276,6 +286,24 @@ def _shorten_line(line: str) -> str:
     return f"{line[:MAX_LOG_LINE_LENGTH]}…（{len(line) - MAX_LOG_LINE_LENGTH} 文字を省略）"
 
 
+def _visible_png(image: PillowImage.Image) -> bytes:
+    """image を市松模様の背景に重ねた PNG。
+
+    透明のまま返すと、AI の側で白などの背景に重ねられ、白い図形が見えなくなる（#56）。
+    """
+    background = PillowImage.new("RGBA", image.size, _CHECKER_COLORS[0])
+    draw = ImageDraw.Draw(background)
+    for top in range(0, image.height, _CHECKER_SIZE):
+        for left in range(0, image.width, _CHECKER_SIZE):
+            if (left // _CHECKER_SIZE + top // _CHECKER_SIZE) % 2 == 1:
+                right_bottom = (left + _CHECKER_SIZE - 1, top + _CHECKER_SIZE - 1)
+                draw.rectangle([(left, top), right_bottom], fill=_CHECKER_COLORS[1])
+    background.alpha_composite(image)
+    buffer = io.BytesIO()
+    background.convert("RGB").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _render_summary(report: RenderReport) -> str:
     result = report.result
     # 後のエラーは最初のエラーの影響や繰り返しのことが多いので、先頭を残す。
@@ -284,6 +312,8 @@ def _render_summary(report: RenderReport) -> str:
         "app_version": result.app_version,
         "render_dir": str(report.render_dir),
         "frames": {str(frame): str(path) for frame, path in sorted(result.image_paths.items())},
+        # 透明でない部分の範囲（左・上・右・下。右と下は範囲の 1 つ外）。すべて透明なら null。
+        "bbox": {str(frame): image.getbbox() for frame, image in sorted(result.images.items())},
         "render_ms": {str(frame): ms for frame, ms in sorted(result.render_ms.items())},
         "log_errors": [_shorten_line(line) for line in log_errors],
         "log_errors_omitted": len(report.log_errors) - len(log_errors),
