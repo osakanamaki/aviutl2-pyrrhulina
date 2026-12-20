@@ -146,6 +146,17 @@ def test_list_scripts_shows_param_names(tmp_path: Path) -> None:
     assert square["params"] == [{"name": "サイズ", "kind": "track", "default": ""}]
 
 
+def test_list_scripts_shows_movement_params(tmp_path: Path) -> None:
+    scripts = _value(_call(_workbench(tmp_path), "list_scripts"))["result"]
+
+    movement = next(script for script in scripts if script["name"] == "movement")
+    assert movement["movement_params"] == [
+        {"name": "十の位", "kind": "number", "default": "3", "choices": {}},
+        {"name": "一の位", "kind": "number", "default": "4", "choices": {}},
+    ]
+    assert movement["unsupported_lines"] == []
+
+
 def test_check_project_finds_typo_without_launching(tmp_path: Path) -> None:
     project = json.loads(json.dumps(_PROJECT))
     project["objects"][0]["effects"][0]["params"] = {"大きさ": 100}

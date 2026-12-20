@@ -106,7 +106,9 @@ class EffectSpec(BaseModel):
         description=(
             '設定項目の名前と値（例: {"サイズ": 100}）。名前は AviUtl2 で保存した .aup2 に書かれるもの。'
             "値を動かすときは「開始,各中間点,終了,移動方法,0」の形で書く"
-            '（例: 中間点なしで 0 から 100 へ "0,100,直線移動,0"）'
+            '（例: 中間点なしで 0 から 100 へ "0,100,直線移動,0"）。'
+            "移動方法に設定値があるときは、後ろに「|」で区切って movement_params の順に並べる"
+            '（例: "0,100,かんたんサイコロ,0|-300,300,1,0"）'
         ),
     )
 
@@ -145,23 +147,36 @@ def build_server(workbench: Workbench) -> MCPServer:
 
     @server.tool(annotations=_READ_ONLY)
     def list_scripts() -> list[dict[str, object]]:
-        """検証用の環境に置いたスクリプト（効果）と、.aup2 に書ける設定項目の名前を返す。"""
+        """検証用の環境に置いたスクリプト（効果）と、.aup2 に書ける設定項目の名前を返す。
+
+        移動方法のスクリプト（.tra2）では、設定値の名前と既定値を movement_params に入れて返す。
+        値を動かすときに「0,100,移動方法,0|設定値1,設定値2」と、この順に書く。
+        """
         with _as_tool_error():
             definitions = workbench.scripts()
         scripts: list[dict[str, object]] = []
         for definition in definitions:
-            scripts.append(
-                {
-                    "name": definition.name,
-                    "file": f"{definition.path.parent.name}/{definition.path.name}",
-                    "language": definition.language,
-                    "params": [
-                        {"name": item.label, "kind": item.kind, "default": item.default}
-                        for item in definition.items
-                    ],
-                    "unsupported_lines": list(definition.unsupported_lines),
-                }
-            )
+            script: dict[str, object] = {
+                "name": definition.name,
+                "file": f"{definition.path.parent.name}/{definition.path.name}",
+                "language": definition.language,
+                "params": [
+                    {"name": item.label, "kind": item.kind, "default": item.default}
+                    for item in definition.items
+                ],
+                "unsupported_lines": list(definition.unsupported_lines),
+            }
+            if definition.movement_params:
+                script["movement_params"] = [
+                    {
+                        "name": param.label,
+                        "kind": param.kind,
+                        "default": param.default,
+                        "choices": dict(param.choices),
+                    }
+                    for param in definition.movement_params
+                ]
+            scripts.append(script)
         return scripts
 
     @server.tool(annotations=_READ_ONLY)

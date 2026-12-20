@@ -29,6 +29,7 @@ from aviutl2_pyrrhulina.project import (
 )
 from aviutl2_pyrrhulina.runner import AviUtl2Error, CaseResult, RenderResult, render
 from aviutl2_pyrrhulina.script import (
+    MovementParam,
     ScriptDefinition,
     SettingItem,
     read_scripts,
@@ -50,6 +51,7 @@ __all__ = [
     "InstallStep",
     "InstalledFile",
     "LuaUnavailableError",
+    "MovementParam",
     "Package",
     "PackageError",
     "PreparedRender",

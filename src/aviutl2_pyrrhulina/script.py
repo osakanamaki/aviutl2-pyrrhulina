@@ -12,6 +12,8 @@ AviUtl2 2.1.20 で実測した動き（lua.txt の「設定項目」も参照）
   --colorlist@ は最初の項目名（「|」の前）、--data@ は「data.登録名」。
 - ファイル名が「@」で始まるファイルは、行頭の「@名前」で区切った節ごとに 1 つのスクリプトになる。
   効果の名前は「名前@ファイル名（@ と拡張子を除く）」。節の 1 行目は「@名前」の次の行。
+- 移動方法のスクリプト（.tra2）の --param: は、効果の項目ではなく、移動方法の設定値を作る。
+  .aup2 では、動かすトラックバーの値の後ろに「0,100,移動方法,0|設定値1,設定値2」と、定義した順に書く。
 """
 
 import re
@@ -56,6 +58,9 @@ _NO_ITEM_KINDS = {
     "filter",
     "hidemenu",
 }
+# 移動方法のスクリプト（.tra2）だけで使う、項目を作らない設定行。
+_MOVEMENT_NO_ITEM_KINDS = {"twopoint", "speed", "timecontrol"}
+_MOVEMENT_SUFFIX = ".tra2"
 # 対応していない旧形式。1 行から複数の項目ができ、名前の規則が込み入っている。
 _UNSUPPORTED_KINDS = {"dialog", "param"}
 
@@ -79,6 +84,19 @@ class SettingItem:
 
 
 @dataclass(frozen=True)
+class MovementParam:
+    """移動方法のスクリプト（.tra2）の --param: 1 行から読んだ設定値。"""
+
+    # 項目名。「--param:初期値」の形では付けられないので、空になる。
+    label: str
+    # "number"（数値）、"check"（チェックボックス。0 か 1）、"select"（リスト選択）。
+    kind: str
+    default: str
+    # リスト選択の、選択肢の名前と値。
+    choices: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class ScriptDefinition:
     """1 つのスクリプト（効果）。複数登録のファイルでは、節ごとに 1 つ。"""
 
@@ -94,6 +112,9 @@ class ScriptDefinition:
     language: str = "luajit"
     # 読み方の分からない設定行。あれば項目名の一覧は不完全なので、項目名を確かめない。
     unsupported_lines: tuple[str, ...] = ()
+    # 移動方法の設定値（.tra2 だけ）。効果の項目名ではないので、items とは分ける。
+    # 並びは定義した順で、.aup2 に書く順と同じ。
+    movement_params: tuple[MovementParam, ...] = ()
 
     @property
     def param_names(self) -> list[str]:
@@ -151,6 +172,8 @@ def parse_script(name: str, path: Path, first_line: int, lines: Sequence[str]) -
     """本文の行から設定行を読み、ScriptDefinition にする。"""
     items: list[SettingItem] = []
     unsupported: list[str] = []
+    movement_params: list[MovementParam] = []
+    is_movement = path.suffix.lower() == _MOVEMENT_SUFFIX
     language = "luajit"
     for line in lines:
         match = _SETTING_LINE.match(line.rstrip())
@@ -159,14 +182,50 @@ def parse_script(name: str, path: Path, first_line: int, lines: Sequence[str]) -
         kind, number, variable, rest = match.groups()
         if kind == "script" and rest is not None and rest.strip().lower() == "lua":
             language = "lua"
+        if is_movement and variable is None and not number:
+            if kind == "param" and rest is not None:
+                movement_params.append(_movement_param(rest))
+                continue
+            if kind in _MOVEMENT_NO_ITEM_KINDS:
+                continue
         item = _setting_item(kind, number, variable, rest)
         if item is not None:
             items.append(item)
         elif _is_unsupported(kind, number, variable):
             unsupported.append(line)
     return ScriptDefinition(
-        name, path, first_line, "\n".join(lines), tuple(items), language, tuple(unsupported)
+        name,
+        path,
+        first_line,
+        "\n".join(lines),
+        tuple(items),
+        language,
+        tuple(unsupported),
+        tuple(movement_params),
     )
+
+
+def _movement_param(text: str) -> MovementParam:
+    """--param: の後ろを読む。形は次の 4 つ（AviUtl2 の lua.txt「トラックバー移動スクリプト」）。
+
+    - 初期値
+    - 項目名,初期値
+    - 項目名/check,初期値
+    - 項目名/select/選択肢=値/選択肢=値,初期値
+    """
+    definition, _, default = text.rpartition(",")
+    label, *options = definition.split("/")
+    if options == ["check"]:
+        return MovementParam(label, "check", default.strip())
+    if options and options[0] == "select":
+        choices = []
+        for option in options[1:]:
+            # 選択肢の名前にも「=」を使えるので、最後の「=」で分ける。
+            name, _, value = option.rpartition("=")
+            choices.append((name, value.strip()))
+        return MovementParam(label, "select", default.strip(), tuple(choices))
+    # 知らない指定が付いていても、名前を失わないよう、そのまま項目名にする。
+    return MovementParam(definition, "number", default.strip())
 
 
 def _setting_item(kind: str, number: str, variable: str | None, rest: str | None) -> SettingItem | None:
