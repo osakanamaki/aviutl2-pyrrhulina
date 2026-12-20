@@ -71,15 +71,23 @@ def work_paths(work_dir: Path, frames: Sequence[int]) -> list[Path]:
     ]
 
 
+def windows_path_length(path: Path) -> int:
+    """Windows が数えるパスの長さ（UTF-16 の単位の数）。
+
+    絵文字など、基本多言語面の外の文字は 2 単位になるので、Python の len より長くなる。
+    """
+    return len(str(path).encode("utf-16-le")) // 2
+
+
 def check_path_lengths(paths: Iterable[Path]) -> None:
     """paths に Windows の上限より長いものがあれば、理由が分かる AviUtl2Error にする。"""
-    too_long = [path for path in paths if len(str(path)) > MAX_PATH_LENGTH]
+    too_long = [path for path in paths if windows_path_length(path) > MAX_PATH_LENGTH]
     if not too_long:
         return
-    longest = max(too_long, key=lambda path: len(str(path)))
+    longest = max(too_long, key=windows_path_length)
     raise AviUtl2Error(
         f"パスが Windows の上限（{MAX_PATH_LENGTH} 文字）を超えるため、AviUtl2 が書き込めません"
-        f"（{len(str(longest))} 文字）: {longest}\n"
+        f"（{windows_path_length(longest)} 文字。絵文字などは 1 文字を 2 文字と数えます）: {longest}\n"
         "テスト名や parametrize の id を短くするか、浅いフォルダで実行してください。"
         "日本語の id は、pytest が「_u30b9」のような形に置き換えるため、1 文字が 6 文字になります。"
     )

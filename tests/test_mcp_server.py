@@ -292,6 +292,17 @@ def test_render_rejects_bad_arguments(tmp_path: Path, arguments: dict[str, Any],
     assert message in _texts(result)[0]
 
 
+@pytest.mark.parametrize("frames", [[], [10], [0, 0]], ids=["empty", "after_end", "duplicated"])
+def test_unusable_frames_keep_previous_render(tmp_path: Path, frames: list[int]) -> None:
+    # 起動する前に分かる間違いなので、前の描画結果は手放さず、ログを読める（#67 のレビュー）。
+    workbench = _workbench(tmp_path)
+    _summary(_call(workbench, "render", {"project": _PROJECT, "frames": [0]}))
+
+    assert _call(workbench, "render", {"project": _PROJECT, "frames": frames}).is_error
+
+    assert _value(_call(workbench, "read_log"))["lines"]
+
+
 def test_render_reports_dialog_text(tmp_path: Path) -> None:
     scenario = Scenario(end="dialog", dialog_text="スクリプトの読み込みに失敗しました")
 
@@ -606,3 +617,17 @@ def test_real_aviutl2_self_check_passes(tmp_path: Path, pytestconfig: pytest.Con
     comparison = Workbench(environment_factory, tmp_path / "work").self_check()
 
     assert comparison.passed, comparison.describe()
+
+
+def test_list_scripts_shows_why_script_is_garbled(tmp_path: Path) -> None:
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    (scripts_dir / "sjis.obj2").write_bytes("--track@size:サイズ,0,100,50\n".encode("cp932"))
+
+    def environment_factory(root: Path) -> Environment:
+        return replace(fake_environment(root), scripts=tuple(read_scripts(scripts_dir)))
+
+    workbench = Workbench(environment_factory, tmp_path / "work", None)
+    [script] = _value(_call(workbench, "list_scripts"))["result"]
+
+    assert "UTF-8 として読めない文字があります" in script["encoding_error"]

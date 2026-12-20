@@ -16,9 +16,10 @@ AviUtl2 2.1.20 で実測した動き（lua.txt の「設定項目」も参照）
   .aup2 では、動かすトラックバーの値の後ろに「0,100,移動方法,0|設定値1,設定値2」と、定義した順に書く。
 """
 
+import codecs
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from aviutl2_pyrrhulina.project import Project
@@ -115,6 +116,9 @@ class ScriptDefinition:
     # 移動方法の設定値（.tra2 だけ）。効果の項目名ではないので、items とは分ける。
     # 並びは定義した順で、.aup2 に書く順と同じ。
     movement_params: tuple[MovementParam, ...] = ()
+    # UTF-8 として読めなかったときの説明（読めたときは空）。AviUtl2 も UTF-8 として読むので、
+    # Shift_JIS などで保存すると、項目名や文字列が文字化けしたまま、エラーにならずに動いてしまう。
+    encoding_error: str = ""
 
     @property
     def param_names(self) -> list[str]:
@@ -139,9 +143,10 @@ def read_scripts(script_dir: Path) -> list[ScriptDefinition]:
 
 def read_script_file(path: Path) -> list[ScriptDefinition]:
     """1 つのファイルを読む。複数登録のファイル（名前が @ で始まる）は、節ごとに分ける。"""
-    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    text, encoding_error = _read_utf8(path)
+    lines = text.splitlines()
     if not path.name.startswith("@"):
-        return [parse_script(path.stem, path, 1, lines)]
+        return [replace(parse_script(path.stem, path, 1, lines), encoding_error=encoding_error)]
 
     file_name = path.stem.removeprefix("@")
     definitions = []
@@ -165,7 +170,26 @@ def read_script_file(path: Path) -> list[ScriptDefinition]:
         definitions.append(
             parse_script(f"{section_name}@{file_name}", path, section_first_line, section_lines)
         )
-    return definitions
+    return [replace(definition, encoding_error=encoding_error) for definition in definitions]
+
+
+def _read_utf8(path: Path) -> tuple[str, str]:
+    """path を UTF-8 として読む。戻り値は（本文、読めなかったときの説明）。
+
+    読めない文字があっても止めずに「\ufffd」に置き換えて読み、説明に最初の行番号を入れる。
+    """
+    # 読めない文字の位置（error.start）と行の数え方がずれないよう、BOM を先に外す。
+    data = path.read_bytes().removeprefix(codecs.BOM_UTF8)
+    try:
+        return data.decode("utf-8"), ""
+    except UnicodeDecodeError as error:
+        line_number = data[: error.start].count(b"\n") + 1
+        message = (
+            f"UTF-8 として読めない文字があります（{line_number} 行目）。"
+            f"AviUtl2 も UTF-8 として読むので、項目名や文字列が文字化けします。"
+            f"UTF-8 で保存し直してください: {path}"
+        )
+        return data.decode("utf-8", errors="replace"), message
 
 
 def parse_script(name: str, path: Path, first_line: int, lines: Sequence[str]) -> ScriptDefinition:
@@ -278,7 +302,7 @@ def unknown_param_errors(project: Project, scripts: Sequence[ScriptDefinition]) 
     for timeline_object in project.objects:
         for effect in timeline_object.effects:
             definitions = by_name.get(effect.name, [])
-            if len(definitions) != 1 or definitions[0].unsupported_lines:
+            if len(definitions) != 1 or definitions[0].unsupported_lines or definitions[0].encoding_error:
                 continue
             known = definitions[0].param_names
             for key in effect.params:
@@ -312,6 +336,8 @@ def unchecked_param_reasons(project: Project, scripts: Sequence[ScriptDefinition
             if len(definitions) > 1:
                 paths = "、".join(str(definition.path) for definition in definitions)
                 reason = f"同じ名前のスクリプトが複数あります: {paths}"
+            elif definitions[0].encoding_error:
+                reason = definitions[0].encoding_error
             elif definitions[0].unsupported_lines:
                 lines = "、".join(definitions[0].unsupported_lines)
                 reason = f"読み方の分からない設定行があります: {lines}（{definitions[0].path}）"

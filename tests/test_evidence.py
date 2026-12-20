@@ -171,3 +171,20 @@ def test_report_shows_aviutl2_version_and_version_change(tmp_path: Path) -> None
 
     assert "AviUtl2 2.1.20 (2012000)" in text
     assert "基準画像は AviUtl2 2.1.17 (2011700) で作成、今は 2.1.20 (2012000) です" in text
+
+
+def test_report_shows_why_baseline_cannot_be_read(tmp_path: Path) -> None:
+    baseline = tmp_path / "baselines" / "square.png"
+    baseline.parent.mkdir()
+    baseline.write_bytes(b"")
+    evidence_dir = tmp_path / "evidence" / "test_x"
+    comparison = compare_images(Image.new("RGBA", (4, 4), (1, 2, 3, 255)), baseline, evidence_dir)
+    record = EvidenceRecord("test_x", evidence_dir, outcome="failed", comparisons=[comparison])
+
+    text = write_report(tmp_path / "evidence" / "index.html", [record]).read_text(encoding="utf-8")
+
+    assert "基準画像を読めない" in text
+    assert "UnidentifiedImageError" in text
+    # 表示できない基準画像は載せず、今回の画像だけを載せる。
+    assert 'src="../baselines/square.png"' not in text
+    assert 'src="test_x/square.actual.png"' in text

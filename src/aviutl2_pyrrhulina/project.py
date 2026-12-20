@@ -49,6 +49,11 @@ class Project:
     # obj.getinfo("version") と同じ形式。既定は 2.1.17。
     version: int = 2011700
 
+    def __post_init__(self) -> None:
+        # 幅か高さが 0 以下だと、AviUtl2 は結果を書かずに終了し、原因が分からない。
+        if self.width < 1 or self.height < 1:
+            raise ValueError(f"幅と高さは 1 以上にしてください: {self.width}×{self.height}")
+
     def to_text(self) -> str:
         """.aup2 の中身。1 行に収まらない名前や値（改行や NUL を含むもの）は ValueError にする。"""
         lines = [

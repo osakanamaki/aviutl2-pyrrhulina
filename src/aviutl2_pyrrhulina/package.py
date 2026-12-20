@@ -14,10 +14,12 @@ download はネットワークから取得する代わりに、手元の配布�
 
 import argparse
 import json
+import lzma
 import shutil
 import sys
 import tempfile
 import zipfile
+import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +28,22 @@ import xxhash
 
 # 対応していない手順。どれも外部のプログラムを実行するので、検証用の環境では再現しない。
 _UNSUPPORTED_ACTIONS = {"run", "extractSfx", "extract_sfx", "runAuoSetup", "run_auo_setup"}
+
+
+# zip を展開できないときに zipfile が出す例外。
+_UNREADABLE_ZIP_ERRORS = (
+    OSError,
+    zipfile.BadZipFile,
+    # パスワード付き。
+    RuntimeError,
+    # zipfile が対応していない圧縮方式。
+    NotImplementedError,
+    # 目次は正しいが、圧縮データが壊れている（deflate と LZMA）。
+    zlib.error,
+    lzma.LZMAError,
+    # 目次に書かれた位置や大きさが壊れている。
+    ValueError,
+)
 
 
 class PackageError(Exception):
@@ -83,7 +101,17 @@ def load_install_steps(install_json: Path) -> list[InstallStep]:
     手順の配列のほか、カタログのデータと同じ形の {"install": [...]} や
     {"installer": {"install": [...]}} も読める。
     """
-    data = json.loads(install_json.read_text(encoding="utf-8-sig"))
+    try:
+        data = json.loads(install_json.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError as error:
+        raise PackageError(
+            f"インストール手順の JSON を UTF-8 として読めません: {install_json}（{error}）"
+        ) from error
+    except json.JSONDecodeError as error:
+        raise PackageError(
+            f"インストール手順の JSON の書き方が正しくありません: {install_json}"
+            f"（{error.lineno} 行 {error.colno} 文字目: {error.msg}）"
+        ) from error
     if isinstance(data, dict) and "installer" in data:
         data = data["installer"]
     if isinstance(data, dict) and "install" in data:
@@ -138,7 +166,7 @@ def install_package(package: Package, app_dir: Path, data_dir: Path, tmp_dir: Pa
                 with zipfile.ZipFile(source) as archive:
                     # 「..」や絶対パスの項目は、zipfile が展開先の中に収めてくれる。
                     archive.extractall(destination)
-            except (OSError, zipfile.BadZipFile) as error:
+            except _UNREADABLE_ZIP_ERRORS as error:
                 raise PackageError(f"{label}: zip を展開できません: {source}（{error}）") from error
         elif step.action == "copy":
             source = _expand(step.from_, macros, allowed_roots, label)

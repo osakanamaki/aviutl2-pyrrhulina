@@ -491,10 +491,22 @@ def aviutl2_environment(
     pytestconfig.stash[_CATALOG_FILES_KEY] = [
         installed_file.to_catalog() for installed_file in environment.installed_files
     ]
+    _warn_non_utf8_scripts(environment)
     # 差し込み方が AviUtl2 と違って誤検出したときなどのために、オプションで外せるようにする。
     if not pytestconfig.getoption("--aviutl2-skip-script-check"):
         _check_scripts_load(environment)
     return environment
+
+
+def _warn_non_utf8_scripts(environment: Environment) -> None:
+    """UTF-8 として読めないスクリプトを警告する（ファイルごとに 1 回）。
+
+    AviUtl2 も UTF-8 として読むので、Shift_JIS などで保存したスクリプトは、エラーにならずに
+    項目名や文字列（obj.load の図形の名前など）が文字化けしたまま動いてしまう。
+    """
+    for message in dict.fromkeys(definition.encoding_error for definition in environment.scripts):
+        if message:
+            warnings.warn(message, stacklevel=2)
 
 
 def _check_scripts_load(environment: Environment) -> None:

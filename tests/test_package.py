@@ -1,5 +1,7 @@
 import json
+import lzma
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -249,3 +251,80 @@ def test_fixture_places_package_and_prints_hashes(pytester: pytest.Pytester, tmp
     result.stdout.fnmatch_lines(
         ['*"path": "{pluginsDir}/my.auf2"*', f'*"XXH3_128": "{xxhash.xxh3_128_hexdigest(b"plugin")}"*']
     )
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (b'[{"action": "download"', "書き方が正しくありません.*（1 行 23 文字目"),
+        ('[{"action": "copy", "from": "{tmp}/説明.txt"}]'.encode("cp932"), "UTF-8 として読めません"),
+    ],
+    ids=["broken_json", "cp932"],
+)
+def test_broken_install_json_is_reported_with_its_path(tmp_path: Path, content: bytes, expected: str) -> None:
+    install_json = tmp_path / "install.json"
+    install_json.write_bytes(content)
+
+    with pytest.raises(PackageError, match=expected) as error:
+        load_install_steps(install_json)
+
+    assert str(install_json) in str(error.value)
+
+
+def _set_member_header(data: bytes, offset_in_local: int, offset_in_central: int, value: int) -> bytes:
+    """zip の 1 つ目の項目の、ローカルヘッダーと中央ディレクトリの 2 バイトの欄を書き換える。"""
+    patched = bytearray(data)
+    for signature, offset in ((b"PK\x03\x04", offset_in_local), (b"PK\x01\x02", offset_in_central)):
+        start = patched.index(signature) + offset
+        patched[start : start + 2] = value.to_bytes(2, "little")
+    return bytes(patched)
+
+
+def _broken_archive(tmp_path: Path, damage: str) -> Path:
+    archive = _archive(tmp_path, {"a.auf2": b"plugin" * 100})
+    data = archive.read_bytes()
+    if damage == "empty":
+        data = b""
+    elif damage == "not_zip":
+        data = "配布物ではないテキスト".encode()
+    elif damage == "truncated":
+        data = data[: len(data) // 2]
+    elif damage == "encrypted":
+        # 汎用フラグの 1 ビット目は「暗号化されている」。zipfile はパスワードが無いと展開できない。
+        data = _set_member_header(data, 6, 8, 0x0001)
+    else:
+        # zipfile が知らない圧縮方式の番号にする。
+        data = _set_member_header(data, 8, 10, 99)
+    archive.write_bytes(data)
+    return archive
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_DEFLATED, zipfile.ZIP_LZMA], ids=["deflate", "lzma"])
+def test_archive_with_broken_compressed_data_is_reported(tmp_path: Path, compression: int) -> None:
+    # 目次は正しく、圧縮データだけが壊れている。zipfile は zlib や lzma の例外をそのまま出す。
+    name = "a.auf2"
+    archive = tmp_path / "my-package.zip"
+    with zipfile.ZipFile(archive, "w", compression) as file:
+        file.writestr(name, b"plugin" * 500)
+    data = bytearray(archive.read_bytes())
+    # 圧縮データは、ローカルヘッダー（30 バイト）と名前の後ろから始まる。
+    # LZMA では、その先頭の 9 バイトは設定なので、その後ろを壊す。
+    broken_position = 30 + len(name) + (10 if compression == zipfile.ZIP_LZMA else 0)
+    data[broken_position] ^= 0xFF
+    archive.write_bytes(data)
+
+    with pytest.raises(PackageError, match="zip を展開できません") as error:
+        _install(tmp_path, archive, _steps(*_DOWNLOAD_AND_EXTRACT))
+
+    assert isinstance(error.value.__cause__, (zlib.error, lzma.LZMAError))
+    assert "my-package.zip" in str(error.value)
+
+
+@pytest.mark.parametrize("damage", ["empty", "not_zip", "truncated", "encrypted", "unknown_compression"])
+def test_broken_archive_is_reported_with_its_path(tmp_path: Path, damage: str) -> None:
+    archive = _broken_archive(tmp_path, damage)
+
+    with pytest.raises(PackageError, match="zip を展開できません") as error:
+        _install(tmp_path, archive, _steps(*_DOWNLOAD_AND_EXTRACT))
+
+    assert "my-package.zip" in str(error.value)

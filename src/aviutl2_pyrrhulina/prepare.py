@@ -7,6 +7,7 @@ pytest の fixture（pytest_plugin.AviUtl2.render）も、pytest 以外の呼び
 """
 
 import warnings
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,12 +55,14 @@ def prepare_render(
       わざと知らない項目を渡すときは check_params=False にする。
       確かめを省いた効果があれば、確かめが効いていないことに気づけるよう警告する。
       本体の効果も含めたすべての効果は、描いた後に render_prepared が AviUtl2 の項目で確かめ直す。
+    - frames が空・負・重複・プロジェクトの範囲の外なら、ValueError にする（check_frames）。
     - パスが Windows の上限を超えるなら、フォルダを作る前に AviUtl2Error にする。
     - selected を渡すと、プレビューの描画結果を受け取るためのオブジェクトを足す（add_preview_capture）。
 
     stacklevel は、警告が指す呼び出し元の深さ。1 なら prepare_render を呼んだ行を指す
     （warnings.warn の stacklevel から、この関数の分を除いたもの）。
     """
+    check_frames(project, frames)
     if check_params:
         for reason in unchecked_param_reasons(project, environment.scripts):
             warnings.warn(reason, stacklevel=stacklevel + 1)
@@ -78,6 +81,27 @@ def prepare_render(
     project.write(project_path)
     checked_effects = effect_names(project) if check_params else ()
     return PreparedRender(project, project_path, frames, work_dir, preview, checked_effects)
+
+
+def check_frames(project: Project, frames: Sequence[int]) -> None:
+    """描くフレームの番号が、AviUtl2 で描けるものかを確かめる。描けなければ ValueError。
+
+    範囲は 0 から、オブジェクトの終了フレームのうち最大のものまで（オブジェクトが無ければ 0 だけ）。
+    範囲の外や負の番号を渡すと、AviUtl2 は「rendering_scene_video failed」とだけ返して止まる。
+    同じ番号を重ねて渡すと、結果の画像が 1 枚にまとまり、数が合わなくなる。
+    """
+    if not frames:
+        raise ValueError("描くフレームを 1 つ以上指定してください")
+    duplicated = sorted(frame for frame, count in Counter(frames).items() if count > 1)
+    if duplicated:
+        raise ValueError(f"同じフレームが重ねて指定されています: {duplicated}")
+    last_frame = max((timeline_object.end for timeline_object in project.objects), default=0)
+    outside = [frame for frame in frames if not 0 <= frame <= last_frame]
+    if outside:
+        raise ValueError(
+            f"プロジェクトの範囲（0〜{last_frame}）の外のフレームは描けません: {outside}。"
+            "オブジェクトの終了フレームを延ばすか、範囲の中のフレームを指定してください"
+        )
 
 
 def render_prepared(

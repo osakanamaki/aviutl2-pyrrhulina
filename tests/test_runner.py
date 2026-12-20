@@ -14,6 +14,7 @@ from aviutl2_pyrrhulina.runner import (
     parse_app_version,
     parse_render_ms,
     render,
+    windows_path_length,
 )
 
 JOB_LINES = ["timeout\t55000", "project\tC:\\p.aup2", "render\t0\tC:\\f.rgba"]
@@ -146,3 +147,18 @@ def test_aviutl2_version_is_read_from_log() -> None:
 
     assert parse_app_version(log) == "2.1.20 (2012000)"
     assert parse_app_version("") is None
+
+
+def test_emoji_in_path_is_counted_as_two_characters(tmp_path: Path) -> None:
+    # Windows は UTF-16 で長さを数えるので、絵文字は 1 文字で 2 つ分になる（#39 の②）。
+    # Python の len では上限に収まって見えるが、Windows の数え方では 1 つ超える長さにする。
+    room = MAX_PATH_LENGTH - windows_path_length(tmp_path) - len("\\") - len(RESULT_TEMP_NAME)
+    work_dir = tmp_path / ("😀" * (room // 2) + "e" * (room % 2 + 1))
+    longest = Path(f"{work_dir}{RESULT_TEMP_NAME}")
+    assert len(str(longest)) <= MAX_PATH_LENGTH < windows_path_length(longest)
+    environment = Environment(tmp_path / "no-such-app")
+
+    with pytest.raises(AviUtl2Error, match="2 文字と数えます"):
+        render(environment, tmp_path / "project.aup2", [0], work_dir)
+
+    assert not work_dir.exists()
