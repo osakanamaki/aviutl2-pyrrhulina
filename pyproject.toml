@@ -46,6 +46,9 @@ artifacts = ["src/aviutl2_pyrrhulina/_bin/*.aux2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "stress: 大きな負荷をかけるテスト（リリース前に task test:stress で実行する）",
+]
 
 [tool.ruff]
 line-length = 110

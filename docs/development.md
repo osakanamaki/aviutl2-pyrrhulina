@@ -20,6 +20,7 @@ uv run task setup     # cloneした直後に1回（submodule の取得と依存�
 | `uv run task test` | AviUtl2を起動しないテスト |
 | `uv run task test:e2e` | AviUtl2を起動するテスト（先に `build` を実行します）。AviUtl2のウィンドウは隠して描きます |
 | `uv run task test:e2e:show` | `test:e2e` と同じテストを、AviUtl2のウィンドウを表示して実行する。描いている様子を見たいときに使います。`-- -k <名前>` で絞れます |
+| `uv run task test:stress` | AviUtl2に大きな負荷をかけるテスト（8並列、連続50回、1000フレーム、8192×8192）。リリース前に実行します。1分ほどかかり、その間はCPUとメモリを多く使うので、ほかの作業と重ねません |
 | `uv run task build` | 検証用プラグイン（`src/aviutl2_pyrrhulina/_bin/aviutl2_pyrrhulina.aux2`）をビルドする |
 | `uv run task clean` | 作業フォルダ `.aviutl2-pyrrhulina/` を消す |
 
@@ -55,6 +56,8 @@ PyPIでは相対パスが解決されないため、READMEからは `main` を�
 - 過去のバージョンと食い違うほど図を作り直すときは、上書きせず別のファイル名で追加します。
 
 ## リリース
+
+先に、手元で `uv run task test:e2e` と `uv run task test:stress` が通ることを確かめます（GitHub Actions には AviUtl2 が無く、どちらも実行されません）。
 
 `pyproject.toml` の `version` を上げてコミットし、同じ番号のタグをpushします。
 
