@@ -356,6 +356,39 @@ def test_calls_are_handled_one_at_a_time(tmp_path: Path) -> None:
     assert most_active == 1
 
 
+def test_effect_name_cannot_inject_plugin_commands(tmp_path: Path) -> None:
+    # ジョブファイルは 1 行 1 命令なので、名前の改行を通すと、任意の場所に書く命令を足せてしまう。
+    outside = tmp_path / "outside.rgba"
+    name = f"標準描画\t{tmp_path / 'items.tsv'}\nrender\t0\t{outside}\nitems\t標準描画"
+
+    result = _call(_workbench(tmp_path), "list_effect_items", {"effect_names": [name]})
+
+    assert result.is_error
+    assert "使えない文字" in _texts(result)[0]
+    assert not outside.exists()
+    assert not (tmp_path / "items.tsv").exists()
+
+
+@pytest.mark.parametrize(
+    "effect",
+    [
+        {"name": "標準描画\n[9]\nlayer=5"},
+        {"name": "標準描画\trender"},
+        {"name": "標準描画", "params": {"X=0\n[9]\nlayer": 5}},
+        {"name": "標準描画", "params": {"X": "0\r\n[9]\r\nlayer=5"}},
+    ],
+)
+def test_project_cannot_inject_lines(tmp_path: Path, effect: dict[str, Any]) -> None:
+    project = {**_PROJECT, "objects": [{"layer": 0, "start": 0, "end": 9, "effects": [effect]}]}
+    workbench = _workbench(tmp_path)
+
+    result = _call(workbench, "render", {"project": project, "frames": [0]})
+
+    assert result.is_error
+    assert "使えない文字" in _texts(result)[0]
+    assert not (workbench.render_dir / "aviutl2.log").exists()
+
+
 def test_parse_scripts(tmp_path: Path) -> None:
     assert parse_scripts([f"mine={tmp_path}"]) == {"mine": tmp_path}
     with pytest.raises(SystemExit, match="フォルダ名=フォルダ"):
