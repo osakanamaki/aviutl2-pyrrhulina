@@ -158,13 +158,18 @@ class Workbench:
                 )
             if static_check.param_errors:
                 raise ValueError("\n".join(static_check.param_errors))
+            render_dir = self._next_render_dir()
+            try:
+                # 確かめられなかった効果は static_check で返すので、警告としては出さない。
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    prepared = prepare_render(environment, project, frames, render_dir, selected=selected)
+            except Exception:
+                # 描く前に止まった回のフォルダが残ると、残す回数の枠を使い、前の描画結果が早く消えてしまう。
+                shutil.rmtree(render_dir, ignore_errors=True)
+                raise
             # 前の描画結果を、今回のものと取り違えないようにする。
             self._last_result = None
-            render_dir = self._next_render_dir()
-            # 確かめられなかった効果は static_check で返すので、警告としては出さない。
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                prepared = prepare_render(environment, project, frames, render_dir, selected=selected)
             self._remove_old_renders()
             result = render_prepared(
                 environment,

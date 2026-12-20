@@ -2,7 +2,7 @@
 
 [![CI](https://img.shields.io/github/actions/workflow/status/osakanamaki/aviutl2-pyrrhulina/ci.yml?branch=main&label=CI)](https://github.com/osakanamaki/aviutl2-pyrrhulina/actions/workflows/ci.yml)
 [![検証済みのAviUtl2](https://img.shields.io/badge/AviUtl2-2.1.20-blue)](https://spring-fragrance.mints.ne.jp/aviutl/)
-[![SDK](https://img.shields.io/badge/SDK-2026%2F11%2F28-blue)](https://github.com/aviutl2/aviutl2_sdk_mirror)
+[![SDK](https://img.shields.io/badge/SDK-2026%2F12%2F12-blue)](https://github.com/aviutl2/aviutl2_sdk_mirror)
 
 AviUtl2のスクリプトを実際に動かし、描画結果とログを確かめるためのツールです。使い方は2つあります。
 
