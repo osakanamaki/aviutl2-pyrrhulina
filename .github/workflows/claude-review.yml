@@ -13,6 +13,7 @@
 #   - トリガーは pull_request（pull_request_target は使わない）
 #   - Claude に許可するのは PR の閲覧とコメント投稿だけ
 #   - Draft の PR はレビューしない（Ready for review になった時点で実行）
+#   - Dependabot の PR はレビューしない（Secrets が渡されず失敗するため）
 
 name: Claude Code Review
 
@@ -27,16 +28,17 @@ concurrency:
 
 jobs:
   review:
-    # fork からの PR と Draft の PR は対象外
+    # fork からの PR、Draft の PR、Dependabot の PR は対象外
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.draft == false
+      github.event.pull_request.draft == false &&
+      github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # OAuth トークンと GITHUB_TOKEN を直接渡すため、OIDC（id-token）は使わない
     permissions:
       contents: read
       pull-requests: write
-      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v6
