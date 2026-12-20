@@ -9,7 +9,6 @@ script.py はスクリプトのソースから項目を推し量るが、こち�
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from aviutl2_pyrrhulina.project import Project
 
@@ -93,8 +92,3 @@ def unrecognized_param_errors(
                     f"AviUtl2 が認識した項目「{key}」はありません。あるのは: {listed}"
                 )
     return errors
-
-
-def read_items_files(paths: Mapping[str, Path]) -> dict[str, tuple[EffectItem, ...]]:
-    """効果の名前と、検証用プラグインが書いた項目のファイルから、項目の一覧を読む。"""
-    return {name: parse_items_file(path.read_text(encoding="utf-8")) for name, path in paths.items()}

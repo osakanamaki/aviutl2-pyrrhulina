@@ -17,6 +17,7 @@ AviUtl2 の代わりに、標準ライブラリだけで動く Python として�
 import ctypes
 import json
 import os
+import shutil
 import struct
 import sys
 import time
@@ -24,6 +25,26 @@ from datetime import datetime
 from pathlib import Path
 
 JOB_ENV_VAR = "AVIUTL2_PYRRHULINA_JOB"
+# シナリオの fault に書ける、わざと起こす障害（#39 の③）。
+FAULTS = {
+    "image_missing": "画像を書いたと答えるが、ファイルが無い",
+    "image_empty": "画像のファイルが空",
+    "image_header_cut": "画像のファイルが、幅・高さ・pitch の途中で切れている",
+    "image_pixels_cut": "画像のファイルが、画素の途中で切れている",
+    "image_bad_size": "画像の幅が負の値になっている",
+    "items_missing": "設定項目を書いたと答えるが、ファイルが無い",
+    "items_cut": "設定項目のファイルが、行の途中で切れている",
+    "items_not_utf8": "設定項目のファイルが UTF-8 ではない",
+    "result_cut": "結果のファイルが、途中の行で切れている",
+    "result_not_utf8": "結果のファイルが UTF-8 ではない",
+    "crash": "最初のフレームを描いた後、残りの命令を実行せずに異常終了する",
+    "work_dir_removed": "描いている間に、作業フォルダが消える",
+    "log_removed": "描いている間に、ログのファイルが消える",
+}
+# fault が "crash" のときの終了コード。アクセス違反で落ちたときと同じ 0xC0000005 を、
+# os._exit に渡せる符号付きの 32 ビットで書いたもの。
+CRASH_EXIT_CODE = 0xC0000005 - (1 << 32)
+
 PLUGIN_LOG_PREFIX = "[INFO] [Plugin::aviutl2_pyrrhulina.aux2] [pyrrhulina] "
 
 
@@ -66,9 +87,30 @@ def read_project(path: Path) -> dict:
     return project
 
 
-def write_image(path: Path, width: int, height: int, color: list[int]) -> None:
-    pixels = bytes(color) * (width * height)
-    path.write_bytes(struct.pack("<3i", width, height, width * 4) + pixels)
+def write_image(path: Path, width: int, height: int, color: list[int], fault: str) -> None:
+    data = struct.pack("<3i", width, height, width * 4) + bytes(color) * (width * height)
+    if fault == "image_missing":
+        return
+    if fault == "image_empty":
+        data = b""
+    elif fault == "image_header_cut":
+        data = data[:6]
+    elif fault == "image_pixels_cut":
+        data = data[: len(data) // 2]
+    elif fault == "image_bad_size":
+        data = struct.pack("<i", -width) + data[4:]
+    path.write_bytes(data)
+
+
+def write_items(path: Path, items: list, fault: str) -> None:
+    data = "".join(f"{item_name}\t{item_type}\n" for item_name, item_type in items).encode("utf-8")
+    if fault == "items_missing":
+        return
+    if fault == "items_cut":
+        data = "サイ".encode()
+    elif fault == "items_not_utf8":
+        data = "サイズ\t2\n".encode("cp932")
+    path.write_bytes(data)
 
 
 def run_command(args: list[str], scenario: dict, project_path: Path, log: Log) -> str:
@@ -86,7 +128,7 @@ def run_command(args: list[str], scenario: dict, project_path: Path, log: Log) -
         frame = int(args[1])
         if frame > project["last_frame"]:
             return "error\trendering_scene_video failed"
-        write_image(Path(args[-1]), project["width"], project["height"], scenario["color"])
+        write_image(Path(args[-1]), project["width"], project["height"], scenario["color"], scenario["fault"])
         log.write(
             "[VERBOSE] [Render::RenderVideoWorker::requestRenderingFrame] "
             f"rendered video frame [{frame}](0) {scenario['render_ms']:.3f} ms"
@@ -101,8 +143,7 @@ def run_command(args: list[str], scenario: dict, project_path: Path, log: Log) -
             items = {name: [[key, 2] for key in keys] for name, keys in known.items()}
         if effect not in items:
             return "error\teffect not found"
-        lines = "".join(f"{item_name}\t{item_type}\n" for item_name, item_type in items[effect])
-        Path(args[2]).write_bytes(lines.encode("utf-8"))
+        write_items(Path(args[2]), items[effect], scenario["fault"])
         return f"ok\t{len(items[effect])}"
     return "error\tunknown command"
 
@@ -114,6 +155,9 @@ def show_dialog(title: str, text: str) -> None:
 
 def main() -> int:
     scenario = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    fault = scenario["fault"]
+    if fault and fault not in FAULTS:
+        raise ValueError(f"知らない障害です: {fault}")
     project_path = Path(sys.argv[2])
     log = Log(scenario["end"] != "no_log")
     log.write(f"[INFO] [wWinMain] Application Start: AviUtl ExEdit2 {scenario['version']}")
@@ -131,6 +175,8 @@ def main() -> int:
             continue
         log.write(PLUGIN_LOG_PREFIX + line)
         results.append(run_command(line.split("\t"), scenario, project_path, log))
+        if fault == "crash" and line.startswith("render\t"):
+            os._exit(CRASH_EXIT_CODE)
 
     if scenario["end"] == "hang":
         # 結果を書かずに止まる（終わらないスクリプトで、描画が返ってこないときなど）。
@@ -140,9 +186,20 @@ def main() -> int:
         # 結果を書かずに終了する（異常終了）。
         return 1
 
+    if fault == "work_dir_removed":
+        shutil.rmtree(job_path.parent)
+        return 1
+    if fault == "log_removed" and log.path is not None:
+        log.path.unlink()
+
     result_path = Path(f"{job_path}.result")
     temp_path = Path(f"{result_path}.tmp")
-    temp_path.write_bytes("".join(f"{result}\n" for result in results).encode("utf-8"))
+    data = "".join(f"{result}\n" for result in results).encode("utf-8")
+    if fault == "result_cut":
+        data = data[: len(data) // 2]
+    elif fault == "result_not_utf8":
+        data = "error\t失敗\n".encode("cp932")
+    temp_path.write_bytes(data)
     temp_path.replace(result_path)
     return 0
 

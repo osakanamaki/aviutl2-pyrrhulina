@@ -43,6 +43,8 @@ uv run task setup     # cloneした直後に1回（submodule の取得と依存�
 
 約束を変えたら、偽物も同じように直します。`uv run task test:e2e` の `test_fake_follows_the_same_contract_as_aviutl2` が、本物と偽物の結果の形（ファイル、画像の大きさ、ログの行など）を比べて、食い違いを見つけます。
 
+`Scenario` の `fault` に名前を書くと、途中で切れた画像や、描いている間に消える作業フォルダなどの障害を、わざと起こせます（名前の一覧は `tests/fake_aviutl2.py` の `FAULTS`）。`tests/test_faults.py` が、どの障害でも、理由の分かるエラーで止まること・プロセスが残らないこと・次の描画が成功することを確かめます。
+
 ## READMEの構成図
 
 READMEの構成図は、手書きのSVG（`docs/images/overview-light.svg` / `overview-dark.svg`）です。2つは `<style>` の色だけが異なり、図を変えるときは両方を同じように直します（`tests/test_readme.py` が食い違いを見つけます）。

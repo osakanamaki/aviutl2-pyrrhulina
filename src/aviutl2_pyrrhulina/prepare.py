@@ -14,7 +14,13 @@ from pathlib import Path
 from aviutl2_pyrrhulina.effect_items import effect_names, unrecognized_param_errors
 from aviutl2_pyrrhulina.environment import Environment
 from aviutl2_pyrrhulina.project import PreviewTarget, Project, TimelineObject, add_preview_capture
-from aviutl2_pyrrhulina.runner import RenderResult, check_path_lengths, render, work_paths
+from aviutl2_pyrrhulina.runner import (
+    RenderResult,
+    check_path_lengths,
+    file_errors_as_aviutl2_error,
+    render,
+    work_paths,
+)
 from aviutl2_pyrrhulina.script import unchecked_param_reasons, unknown_param_errors
 
 PROJECT_FILE_NAME = "project.aup2"
@@ -70,12 +76,14 @@ def prepare_render(
     # 作業フォルダはテスト名などから作るので、長い名前だとパスが Windows の上限を超える。
     # フォルダを作る前に確かめ、超えるなら理由の分かるエラーにする。
     check_path_lengths([project_path.resolve(), *work_paths(work_dir.resolve(), frames)])
-    work_dir.mkdir(parents=True, exist_ok=True)
+    with file_errors_as_aviutl2_error("作業フォルダに書き込めません", work_dir):
+        work_dir.mkdir(parents=True, exist_ok=True)
     preview = None
     if selected is not None:
         # 書き出すプロジェクトも、実際に開くもの（受け取り用のオブジェクトを足したもの）にする。
         project, preview = add_preview_capture(project, selected)
-    project.write(project_path)
+    with file_errors_as_aviutl2_error("作業フォルダに書き込めません", project_path):
+        project.write(project_path)
     checked_effects = effect_names(project) if check_params else ()
     return PreparedRender(project, project_path, frames, work_dir, preview, checked_effects)
 

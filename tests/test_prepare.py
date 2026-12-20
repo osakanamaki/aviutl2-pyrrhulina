@@ -216,7 +216,10 @@ def test_fixture_warning_points_at_the_test(tmp_path: Path) -> None:
     project = _project(Effect("todo", {"サイズ ": "1"}))
 
     # 警告の後は、存在しない aviutl2.exe を起動しようとして失敗する。
-    with pytest.warns(UserWarning, match="--TODO: あとで直す") as record, pytest.raises(FileNotFoundError):
+    with (
+        pytest.warns(UserWarning, match="--TODO: あとで直す") as record,
+        pytest.raises(AviUtl2Error, match="AviUtl2 を起動できません"),
+    ):
         aviutl2.render(project, [0])
 
     assert [Path(warning.filename) for warning in record] == [Path(__file__)]

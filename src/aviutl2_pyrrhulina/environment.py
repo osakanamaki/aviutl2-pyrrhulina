@@ -86,10 +86,7 @@ def create_environment(
     # 前回の設定やスクリプトが結果に影響しないよう、毎回作り直す。
     _remove_tree(environment.data_dir)
 
-    root.mkdir(parents=True, exist_ok=True)
-    for source in app_dir.iterdir():
-        if source.is_file() and source.name.lower() != "aviutl2_setup.exe":
-            shutil.copy2(source, root / source.name)
+    _copy_app(app_dir, root)
 
     environment.plugin_dir.mkdir(parents=True)
     environment.script_dir.mkdir()
@@ -118,6 +115,20 @@ def create_environment(
     (environment.data_dir / "module.ini").write_text(module_ini, encoding="utf-8", newline="\r\n")
     (environment.data_dir / "aviutl2.ini").write_text(_AVIUTL2_INI, encoding="utf-8", newline="\r\n")
     return Environment(root, tuple(installed), tuple(read_scripts(environment.script_dir)))
+
+
+def _copy_app(app_dir: Path, root: Path) -> None:
+    """app_dir の AviUtl2 のファイルを root に複製する。"""
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        for source in app_dir.iterdir():
+            if source.is_file() and source.name.lower() != "aviutl2_setup.exe":
+                shutil.copy2(source, root / source.name)
+    except OSError as error:
+        raise RuntimeError(
+            f"検証用の環境を作れませんでした: {root}（{type(error).__name__}: {error}）\n"
+            "この環境の AviUtl2 が起動したままになっていないか、フォルダに書き込めるかを確認してください。"
+        ) from error
 
 
 def _modules_in(folder: Path) -> list[str]:
