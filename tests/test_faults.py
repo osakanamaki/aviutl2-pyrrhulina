@@ -1,6 +1,7 @@
 """AviUtl2 やファイルの障害をわざと起こして、描画が理由の分かるエラーで止まるかを確かめる（#39 の③環境）。
 
-AviUtl2 の偽物（fake_aviutl2.py）を使うので、CI でも走る。どの障害でも、次の 3 つを確かめる。
+AviUtl2 の偽物（fake_aviutl2.py）を使うので、CI でも走る（本物を使うのは、fixture の aviutl2 を使う
+1 件だけ）。どの障害でも、次の 3 つを確かめる。
 - 生の例外ではなく、対象や理由の分かる AviUtl2Error で止まる。
 - 起動したプロセスを残さない。
 - 障害が無くなれば、同じ環境と同じ作業フォルダで、次の描画が成功する。
@@ -16,6 +17,7 @@ import pytest
 from fake_app import Scenario, fake_environment
 
 from aviutl2_pyrrhulina import AviUtl2Error, Effect, Project, TimelineObject, prepare_render, render, runner
+from aviutl2_pyrrhulina.pytest_plugin import AviUtl2
 
 _PROJECT = Project(64, 48, [TimelineObject(0, 0, 9, [Effect("square", {"サイズ": "100"})])])
 _COLOR = (255, 0, 0, 255)
@@ -203,6 +205,34 @@ def test_process_is_stopped_when_waiting_is_interrupted(
                 process.wait()
 
     _assert_recovers(tmp_path, launched)
+
+
+def test_real_aviutl2_crash_is_reported_and_next_render_succeeds(
+    aviutl2: AviUtl2, launched: list[subprocess.Popen], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 終わらないスクリプトを描いている途中で、このテストが起動した AviUtl2 だけを強制終了する。
+    log_dir = aviutl2.environment.log_dir
+    logs_before = set(log_dir.glob("*.log"))
+
+    def kill_after_rendering_started(process_id: int) -> list:
+        [process] = launched
+        assert process.pid == process_id
+        new_logs = set(log_dir.glob("*.log")) - logs_before
+        if any(b"[pyrrhulina] render\t" in path.read_bytes() for path in new_logs):
+            process.kill()
+        return []
+
+    endless = Project(64, 48, [TimelineObject(0, 0, 9, [Effect("endless"), Effect("標準描画")])])
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "find_dialogs", kill_after_rendering_started)
+        with pytest.raises(AviUtl2Error, match="結果を書かずに終了しました.*終了コード 1"):
+            aviutl2.render(endless, [0], timeout=20)
+    assert launched[0].poll() is not None
+
+    square = Project(
+        64, 48, [TimelineObject(0, 0, 9, [Effect("square", {"サイズ": "20.00"}), Effect("標準描画")])]
+    )
+    assert aviutl2.render(square, [0]).images[0].getbbox() == (22, 14, 42, 34)
 
 
 def test_fault_names_are_checked(tmp_path: Path) -> None:

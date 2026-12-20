@@ -3,7 +3,6 @@ import subprocess
 import time
 import zipfile
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fake_app import Scenario, fake_environment
@@ -22,7 +21,6 @@ from aviutl2_pyrrhulina import (
     create_environment,
     make_thumbnail,
     render,
-    runner,
 )
 from aviutl2_pyrrhulina.effect_items import ITEM_KINDS
 from aviutl2_pyrrhulina.environment import Environment
@@ -103,39 +101,6 @@ def test_unknown_effect_name_is_reported(aviutl2: AviUtl2) -> None:
 def test_frame_out_of_range_is_reported(aviutl2: AviUtl2) -> None:
     with pytest.raises(AviUtl2Error, match="rendering_scene_video failed"):
         aviutl2.render(_project("square"), [1000])
-
-
-def test_crash_while_rendering_is_reported_and_next_render_succeeds(
-    aviutl2: AviUtl2, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # 終わらないスクリプトを描いている途中で、このテストが起動した AviUtl2 だけを強制終了する（#39 の③）。
-    launched: list[subprocess.Popen] = []
-
-    class RecordingPopen(subprocess.Popen):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            launched.append(self)
-
-    log_dir = aviutl2.environment.log_dir
-    logs_before = set(log_dir.glob("*.log"))
-
-    def kill_after_rendering_started(process_id: int) -> list:
-        [process] = launched
-        assert process.pid == process_id
-        new_logs = set(log_dir.glob("*.log")) - logs_before
-        if any(b"[pyrrhulina] render\t" in path.read_bytes() for path in new_logs):
-            process.kill()
-        return []
-
-    with monkeypatch.context() as patch:
-        patch.setattr(subprocess, "Popen", RecordingPopen)
-        patch.setattr(runner, "find_dialogs", kill_after_rendering_started)
-        with pytest.raises(AviUtl2Error, match="結果を書かずに終了しました.*終了コード 1"):
-            aviutl2.render(_project("endless"), [0], timeout=20)
-    assert launched[0].poll() is not None
-
-    result = aviutl2.render(_project("square", {"サイズ": "100.00"}), [0])
-    assert result.images[0].getbbox() == (110, 70, 210, 170)
 
 
 def test_endless_script_reports_the_step_that_timed_out(aviutl2: AviUtl2) -> None:
