@@ -303,6 +303,23 @@ def test_unusable_frames_keep_previous_render(tmp_path: Path, frames: list[int])
     assert _value(_call(workbench, "read_log"))["lines"]
 
 
+def test_failed_preparation_leaves_no_folder_and_keeps_previous_render(tmp_path: Path) -> None:
+    # 空のフォルダが残ると、残す回数（MAX_KEPT_RENDERS）の枠を使い、
+    # 比べたい描画結果が消える（#63 のレビュー）。
+    workbench = _workbench(tmp_path)
+    _summary(_call(workbench, "render", {"project": _PROJECT, "frames": [0]}))
+    # 値の改行は、フォルダを作った後、プロジェクトを書き出すときにエラーになる。
+    broken_project = json.loads(json.dumps(_PROJECT))
+    broken_project["objects"][0]["effects"][0]["params"] = {"サイズ": "100\n色=0"}
+
+    result = _call(workbench, "render", {"project": broken_project, "frames": [0]})
+
+    assert result.is_error
+    assert "改行" in _texts(result)[0]
+    assert [path.name for path in workbench.render_dir.iterdir()] == ["000001"]
+    assert _value(_call(workbench, "read_log"))["lines"]
+
+
 def test_render_reports_dialog_text(tmp_path: Path) -> None:
     scenario = Scenario(end="dialog", dialog_text="スクリプトの読み込みに失敗しました")
 
