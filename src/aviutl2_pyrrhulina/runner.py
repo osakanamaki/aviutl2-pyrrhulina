@@ -219,9 +219,13 @@ def render(
         )
     timed_out, dialog = wait_for_exit(process, timeout)
     if not work_dir.is_dir():
-        raise AviUtl2Error(
-            f"作業フォルダが、描いている間に消えました: {work_dir}\nAviUtl2 のログ: {environment.log_dir}"
-        )
+        # 時間切れなどで止めたときは、その理由も一緒に伝える。
+        reasons = [
+            f"作業フォルダが、描いている間に消えました: {work_dir}",
+            *_forced_stop_errors(timed_out, dialog, timeout),
+            f"AviUtl2 のログ: {environment.log_dir}",
+        ]
+        raise AviUtl2Error("\n".join(reasons))
 
     # AviUtl2 のログは Shift_JIS で書かれる。
     new_logs = sorted(set(environment.log_dir.glob("*.log")) - logs_before)
@@ -243,12 +247,7 @@ def render(
         ]
         # 結果ファイルを書けなかったときは、検証用プラグインがその理由をログに残している。
         errors += [line for line in log.splitlines() if _RESULT_NOT_WRITTEN in line]
-    if timed_out:
-        errors.append(f"AviUtl2 が {timeout} 秒以内に終了しなかったので、強制終了しました")
-        if dialog is not None:
-            errors.append("そのとき表示されていたダイアログ:\n" + dialog.describe())
-    elif dialog is not None:
-        errors.append("AviUtl2 がダイアログを出して止まったので、強制終了しました:\n" + dialog.describe())
+    errors += _forced_stop_errors(timed_out, dialog, timeout)
     if _VERSION_NOT_SUPPORTED in log or (dialog is not None and dialog.contains(_VERSION_NOT_SUPPORTED)):
         # 本体が古いと、AviUtl2 はダイアログを出して止まる。原因が分かるよう先頭に出す。
         errors.insert(
@@ -271,7 +270,7 @@ def render(
             images[frame].save(image_paths[frame])
         # 画像はもう読めているので、ウイルス対策ソフトなどが掴んでいて消せなくても、失敗にしない。
         # 残ったものは、次に描く前に消す。
-        with contextlib.suppress(PermissionError):
+        with contextlib.suppress(OSError):
             raw_path.unlink()
     rendered_ms = parse_render_ms(log)
     render_ms = {frame: rendered_ms[frame] for frame in raw_paths if frame in rendered_ms}
@@ -363,6 +362,18 @@ def parse_app_version(log: str) -> str | None:
     """ログの「Application Start」の行から、AviUtl2 の版（例: "2.1.20 (2012000)"）を読む。"""
     match = _APPLICATION_START.search(log)
     return match.group(1) if match else None
+
+
+def _forced_stop_errors(timed_out: bool, dialog: Dialog | None, timeout: float) -> list[str]:
+    """AviUtl2 を強制終了したときの理由。自分で終了したとき（時間切れでもダイアログでもない）は空。"""
+    if timed_out:
+        errors = [f"AviUtl2 が {timeout} 秒以内に終了しなかったので、強制終了しました"]
+        if dialog is not None:
+            errors.append("そのとき表示されていたダイアログ:\n" + dialog.describe())
+        return errors
+    if dialog is not None:
+        return ["AviUtl2 がダイアログを出して止まったので、強制終了しました:\n" + dialog.describe()]
+    return []
 
 
 def _exit_code_text(exit_code: int) -> str:

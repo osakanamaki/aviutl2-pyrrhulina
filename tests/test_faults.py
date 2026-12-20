@@ -90,6 +90,16 @@ def test_next_render_succeeds_after_abnormal_end(
     _assert_recovers(tmp_path, launched)
 
 
+def test_time_limit_is_reported_even_when_work_dir_is_gone(
+    tmp_path: Path, launched: list[subprocess.Popen]
+) -> None:
+    with pytest.raises(AviUtl2Error, match="作業フォルダが、描いている間に消えました") as error:
+        _render(tmp_path, Scenario(fault="work_dir_removed", end="hang"), timeout=2)
+
+    assert "2 秒以内に終了しなかった" in str(error.value)
+    _assert_recovers(tmp_path, launched)
+
+
 def test_images_of_previous_render_are_not_taken_as_current(
     tmp_path: Path, launched: list[subprocess.Popen]
 ) -> None:

@@ -178,6 +178,8 @@ def main() -> int:
         if fault == "crash" and line.startswith("render\t"):
             os._exit(CRASH_EXIT_CODE)
 
+    if fault == "work_dir_removed":
+        shutil.rmtree(job_path.parent)
     if scenario["end"] == "hang":
         # 結果を書かずに止まる（終わらないスクリプトで、描画が返ってこないときなど）。
         time.sleep(3600)
@@ -187,7 +189,7 @@ def main() -> int:
         return 1
 
     if fault == "work_dir_removed":
-        shutil.rmtree(job_path.parent)
+        # 結果を書く場所が無い。
         return 1
     if fault == "log_removed" and log.path is not None:
         log.path.unlink()
